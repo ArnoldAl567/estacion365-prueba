@@ -34,17 +34,17 @@ class OperationsReportController extends Controller
                 ->selectRaw("date((paid_at at time zone 'UTC') at time zone 'America/Lima') as day, count(*) as orders, sum(amount_cents) as amount_cents")
                 ->orderBy('day')->get(),
             'payments' => $payments->groupBy('method', 'method_name')->selectRaw('method_name, count(*) as orders, sum(amount_cents) as amount_cents')->get(),
-            'expenses' => (clone $expenses)->latest('id')->paginate(10, ['id', 'description', 'amount_cents', 'created_at'], 'expensePage'),
+            'expenses' => (clone $expenses)->latest('id')->paginate(30, ['id', 'description', 'amount_cents', 'created_at'], 'expensePage'),
             'expenseTotal' => (int) $expenses->sum('amount_cents'),
             'consumption' => $within(DB::table('inventory_movements')->join('inventory_items', 'inventory_items.id', '=', 'inventory_movements.item_id')
                 ->join('inventory_units', 'inventory_units.id', '=', 'inventory_items.unit_id')->whereIn('type', ['produccion', 'consumo', 'merma', 'reversa_merma']), 'created_at')
                 ->groupBy('inventory_items.name', 'type', 'symbol')->selectRaw('inventory_items.name, symbol, type, -sum(quantity_milli) as quantity_milli, -sum(cost_cents) as cost_cents')->get(),
             'production' => $within(DB::table('inventory_batches')->join('inventory_recipes', 'inventory_recipes.id', '=', 'inventory_batches.recipe_id')
                 ->join('menu_products', 'menu_products.item_key', '=', 'inventory_recipes.product_key'), 'created_at')
-                ->groupBy('menu_products.name')->selectRaw('menu_products.name, sum(batch_count) as batches, sum(portions) as portions, sum(cost_cents) as cost_cents')->get(),
+                ->groupBy('menu_products.name')->selectRaw('menu_products.name, count(*) as batches, sum(portions) as portions, sum(cost_cents) as cost_cents')->get(),
             'foodCost' => array_map('intval', (array) $matched),
             'audit' => $within(DB::table('operations_audit')->leftJoin('users', 'users.id', '=', 'operations_audit.user_id'), 'operations_audit.created_at')
-                ->latest('operations_audit.id')->paginate(10, ['operations_audit.id', 'operations_audit.action', 'operations_audit.entity',
+                ->latest('operations_audit.id')->paginate(35, ['operations_audit.id', 'operations_audit.action', 'operations_audit.entity',
                     'operations_audit.entity_id', 'operations_audit.created_at', 'users.name as actor'], 'auditPage'),
         ];
     }

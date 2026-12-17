@@ -1,43 +1,7 @@
 /* El editor integrado comparte la escala de texto del sistema de operaciones. */
-.item-actions .availability-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 44px;
-  font-size: 14px;
-  line-height: 1.4;
-}
-.availability-track {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 46px;
-  width: 46px;
-  height: 28px;
-  padding: 3px;
-  border: 1px solid #657b83;
-  border-radius: 99px;
-  background: #657b83;
-  transition: background .16s ease, border-color .16s ease;
-}
-.availability-track.is-on { background: #176447; border-color: #176447; }
-.availability-thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 1px 3px #102d3d40;
-  transition: transform .16s ease;
-}
-.is-on .availability-thumb { transform: translateX(18px); }
-.availability-toggle:focus-visible { outline: 3px solid var(--ui-dark-focus, #237d9c); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) {
-  .availability-track, .availability-thumb { transition: none; }
-}
-
 .embedded {
-  --muted: var(--ui-dark-muted, #4b635b);
-  --teal: var(--ui-dark-muted, #205f80);
+  --muted: #4b635b;
+  --teal: #205f80;
   --leaf: #297546;
   --leaf-dark: #205e37;
   container-type: inline-size;
@@ -61,7 +25,7 @@
   padding: 20px;
 }
 .embedded .stat-card > span {
-  color: var(--ui-dark-muted, #435d4d);
+  color: #435d4d;
   font-size: 15px;
   font-weight: 650;
 }
@@ -79,7 +43,7 @@
   line-height: 1.5;
 }
 .embedded .catalog-capacity {
-  color: var(--ui-dark-muted, #435d4d);
+  color: #435d4d;
   font-size: 14px;
   line-height: 1.6;
 }
@@ -87,7 +51,7 @@
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 22px var(--catalog-inset);
+  padding: 22px;
 }
 .embedded .panel-heading h2,
 .embedded .price-card h2 {
@@ -99,13 +63,13 @@
   font-size: 14px;
 }
 .embedded .eyebrow {
-  color: var(--ui-dark-green, #24663c);
+  color: #24663c;
   font-size: 12px;
   letter-spacing: 1.1px;
 }
 .embedded .catalog-toolbar {
   gap: 14px;
-  padding: 0 var(--catalog-inset) 20px;
+  padding: 0 22px 20px;
 }
 .embedded .filter-tabs {
   gap: 5px;
@@ -131,19 +95,16 @@
   font-size: 16px;
 }
 .embedded input::placeholder {
-  color: var(--ui-dark-muted, #5f7068);
+  color: #5f7068;
   opacity: 1;
 }
 .embedded .item-list {
   max-height: 880px;
-  scrollbar-gutter: stable;
 }
-.embedded .catalog-panel { --catalog-inset: var(--ui-space-6, 24px); }
 .embedded .item-row {
   gap: 14px;
-  padding: 18px var(--catalog-inset);
+  padding: 18px 22px;
 }
-.embedded .item-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 .embedded .item-info h3 {
   white-space: normal;
   overflow: visible;
@@ -153,6 +114,13 @@
 .embedded .item-category {
   font-size: 12px;
   letter-spacing: 0.5px;
+}
+.embedded .item-status {
+  color: #24663c;
+  font-size: 13px;
+}
+.embedded .item-status.off {
+  color: #884417;
 }
 .embedded .item-side > strong {
   font-size: 16px;
@@ -164,7 +132,7 @@
   font-weight: 700;
 }
 .embedded .item-actions .availability-button {
-  color: var(--ui-dark-muted, #435d4d);
+  color: #435d4d;
 }
 .embedded .editor-column {
   min-width: 0;
@@ -192,7 +160,7 @@
   min-width: 0;
   min-height: 48px;
   font-size: 16px;
-  border-color: var(--ui-dark-control, #a8bfb0);
+  border-color: #a8bfb0;
 }
 .embedded .editor-card input[type='file'] {
   padding: 10px;
@@ -201,10 +169,10 @@
 .embedded input[type='file']::file-selector-button {
   min-height: 36px;
   margin-right: 8px;
-  border: 1px solid var(--ui-dark-control, #a8bfb0);
+  border: 1px solid #a8bfb0;
   border-radius: 5px;
-  color: var(--ui-dark-green, #205e37);
-  background: var(--ui-dark-subtle, #edf5ec);
+  color: #205e37;
+  background: #edf5ec;
   font: inherit;
 }
 .embedded .field-note,
@@ -244,17 +212,8 @@
 }
 .embedded button:focus-visible,
 .embedded a:focus-visible {
-  outline: 3px solid var(--ui-dark-focus, #24698f);
+  outline: 3px solid #24698f;
   outline-offset: 3px;
-}
-
-:host-context(app-operations-panel) .admin-page.embedded :is(input, select):not([type=checkbox], [type=radio], [type=file]) {
-  border-color: var(--ui-control);
-  border-radius: var(--ui-input-radius);
-}
-
-:host-context(app-operations-panel) .admin-page.embedded :is(input, select, textarea, button, a):focus-visible {
-  outline-color: var(--ui-focus);
 }
 
 /* Se adapta al espacio disponible junto a la navegación lateral. */
@@ -276,7 +235,6 @@
   }
 }
 @container (max-width: 600px) {
-  .embedded .catalog-panel { --catalog-inset: var(--ui-space-4, 16px); }
   .embedded .stats-grid {
     gap: 8px;
   }
@@ -304,7 +262,7 @@
     padding: 12px;
   }
   .embedded .panel-heading {
-    padding: 18px var(--catalog-inset);
+    padding: 18px 16px;
   }
   .embedded .panel-heading h2 {
     font-size: 20px;
@@ -313,7 +271,7 @@
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    padding: 0 var(--catalog-inset) 18px;
+    padding: 0 16px 18px;
     gap: 12px;
   }
   .embedded .filter-tabs {
@@ -322,7 +280,7 @@
   .embedded .mobile-catalog-section {
     display: grid;
     gap: 7px;
-    color: var(--ui-dark-muted, #435d4d);
+    color: #435d4d;
     font-size: 14px;
     font-weight: 700;
   }
@@ -331,10 +289,10 @@
     min-width: 0;
     min-height: 48px;
     padding: 10px 12px;
-    border: 1px solid var(--ui-dark-control, #a8bfb0);
+    border: 1px solid #a8bfb0;
     border-radius: 8px;
-    color: var(--ui-dark-ink, #183a3b);
-    background: var(--ui-dark-surface, #fff);
+    color: #183a3b;
+    background: #fff;
     font: inherit;
     font-size: 16px;
   }
@@ -355,7 +313,7 @@
   .embedded .item-row {
     grid-template-columns: 76px minmax(0, 1fr);
     gap: 12px;
-    padding: 18px var(--catalog-inset);
+    padding: 18px 16px;
   }
   .embedded .item-photo {
     width: 76px;

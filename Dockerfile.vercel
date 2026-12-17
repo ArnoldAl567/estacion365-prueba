@@ -16,4 +16,4 @@ RUN mkdir -p storage/framework/cache storage/framework/sessions storage/framewor
 COPY --from=frontend /app/frontend/dist/sabor-a-mar/browser /app/frontend
 COPY Caddyfile /etc/caddy/Caddyfile
 ENV APP_ENV=staging APP_DEBUG=false APP_URL=https://estacion365-prueba.vercel.app DB_CONNECTION=pgsql DB_SSLMODE=require LOG_CHANNEL=stderr SESSION_DRIVER=database SESSION_COOKIE=estacion_prueba_web SESSION_SECURE_COOKIE=true CACHE_STORE=database ESTACION_CLOUD_STAGING=true
-CMD ["sh", "-c", "php scripts/prepare-vercel-staging.php && exec frankenphp run --config /etc/caddy/Caddyfile"]
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile"]

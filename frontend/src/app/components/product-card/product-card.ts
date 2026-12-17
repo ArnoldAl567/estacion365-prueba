@@ -10,7 +10,6 @@ export class ProductCard {
   readonly statusLabel = input('En tu pedido');
   readonly addContext = input('al pedido');
   readonly priceLabel = input<string | null>(null);
-  readonly availablePortions = input<number | null>(null);
   readonly addDisabled = input(false);
   readonly added = output<Product>();
   readonly decreased = output<Product>();

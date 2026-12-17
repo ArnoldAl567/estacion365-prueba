@@ -12,46 +12,30 @@ class DailyProduction
 
     public function overview(string $day): array
     {
+        $plans = DB::table('inventory_daily_plans as p')->join('inventory_recipes as r', 'r.id', '=', 'p.recipe_id')
+            ->join('menu_products as m', 'm.item_key', '=', 'r.product_key')->where('p.day', $day)
+            ->orderBy('m.name')->get(['p.*', 'r.product_key', 'm.name']);
+        if ($plans->isEmpty()) return [];
         $start = CarbonImmutable::parse($day, 'America/Lima')->startOfDay()->utc();
-        $batches = DB::table('inventory_batches')
+        $batches = DB::table('inventory_batches')->whereIn('recipe_id', $plans->pluck('recipe_id'))
             ->where('created_at', '>=', $start)->where('created_at', '<', $start->addDay())
-            ->groupBy('recipe_id')->selectRaw('recipe_id, sum(portions) as produced, sum(remaining) as remaining, sum(batch_count) as produced_batches');
-        $usage = DB::table('inventory_portion_reservations')->whereIn('plan_id', DB::table('inventory_daily_plans')->where('day', $day)->select('id'))
+            ->groupBy('recipe_id')->selectRaw('recipe_id, sum(portions) as produced, sum(remaining) as remaining')->get()->keyBy('recipe_id');
+        $usage = DB::table('inventory_portion_reservations')->whereIn('plan_id', $plans->pluck('id'))
             ->groupBy('plan_id')->selectRaw("plan_id,
                 sum(portions) filter (where state = 'reserved') as reserved,
                 sum(portions) filter (where state = 'reserved' and batch_id is not null) as batch_reserved,
                 sum(portions) filter (where state != 'released' and batch_id is null) as direct_used,
                 sum(portions) filter (where state = 'consumed') as consumed,
-                sum(portions) filter (where state = 'wasted') as wasted");
-
-        // One database snapshot keeps the batch balance and its reservations in sync.
-        return DB::table('inventory_daily_plans as p')->join('inventory_recipes as r', 'r.id', '=', 'p.recipe_id')
-            ->join('menu_products as m', 'm.item_key', '=', 'r.product_key')->where('p.day', $day)
-            ->leftJoinSub($batches, 'b', 'b.recipe_id', '=', 'p.recipe_id')
-            ->leftJoinSub($usage, 'u', 'u.plan_id', '=', 'p.id')
-            ->orderBy('m.name')->select('p.*', 'r.product_key', 'm.name')
-            ->selectRaw('coalesce(b.produced, 0)::integer as produced_portions, coalesce(b.produced_batches, 0)::integer as produced_batches,
-                coalesce(u.reserved, 0)::integer as reserved, coalesce(u.consumed, 0)::integer as consumed,
-                coalesce(u.wasted, 0)::integer as wasted,
-                (greatest(0, p.direct_portions - coalesce(u.direct_used, 0))
-                 + greatest(0, coalesce(b.remaining, 0) - coalesce(u.batch_reserved, 0)))::integer as available')
-            ->get()->map(fn ($plan) => (array) $plan)->all();
-    }
-
-    public function currentAvailability(): array
-    {
-        if (! config('restaurant.daily_availability')) {
-            return [];
-        }
-        $day = now('America/Lima')->toDateString();
-        $tracked = DB::table('inventory_recipes as r')->join('inventory_daily_plans as p', 'p.recipe_id', '=', 'r.id')
-            ->where('p.day', '<=', $day)->distinct()->pluck('r.product_key');
-        $available = array_fill_keys($tracked->all(), 0);
-        foreach ($this->overview($day) as $plan) {
-            $available[$plan['product_key']] = $plan['available'];
-        }
-
-        return $available;
+                sum(portions) filter (where state = 'wasted') as wasted")->get()->keyBy('plan_id');
+        return $plans->map(function ($plan) use ($batches, $usage) {
+            $batch = $batches->get($plan->recipe_id);
+            $used = $usage->get($plan->id);
+            return [...(array) $plan, 'produced_portions' => (int) ($batch->produced ?? 0),
+                'reserved' => (int) ($used->reserved ?? 0), 'consumed' => (int) ($used->consumed ?? 0),
+                'wasted' => (int) ($used->wasted ?? 0),
+                'available' => max(0, $plan->direct_portions - ($used->direct_used ?? 0))
+                    + max(0, ($batch->remaining ?? 0) - ($used->batch_reserved ?? 0))];
+        })->all();
     }
 
     private function reservations(int $plan)
@@ -88,7 +72,7 @@ class DailyProduction
             ->get(['r.product_key', 'm.name']);
         foreach ($controlled as $product) {
             abort_unless($plans->contains('product_key', $product->product_key), 422,
-                'No quedan porciones disponibles de '.$product->name.' para este día.');
+                'No hay disponibilidad planificada para '.$product->name.' en este día.');
         }
         foreach ($plans as $plan) {
             $remaining = $required[$plan->product_key];

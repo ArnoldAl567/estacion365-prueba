@@ -34,7 +34,7 @@ class InventoryIncidentController extends Controller
             coalesce(-sum(e.cost_cents) filter (where e.state='applied' and e.delta_milli<0),0)::bigint as loss_cents,
             coalesce(sum(e.cost_cents) filter (where e.state='applied' and e.delta_milli>0),0)::bigint as surplus_cents")->first();
 
-        return ['records' => $q->orderByDesc('e.id')->paginate(10, ['e.*', 'i.name', 'u.symbol', 'author.name as author', 'approver.name as approver', 'canceller.name as canceller']),
+        return ['records' => $q->orderByDesc('e.id')->paginate(30, ['e.*', 'i.name', 'u.symbol', 'author.name as author', 'approver.name as approver', 'canceller.name as canceller']),
             'summary' => array_map('intval', (array) $summary),
             'items' => DB::table('inventory_items as i')->join('inventory_units as u', 'u.id', '=', 'i.unit_id')->orderBy('i.name')->get(['i.id', 'i.name', 'i.stock_milli', 'i.stock_value_cents', 'i.category_id', 'u.symbol']),
             'categories' => DB::table('inventory_categories')->orderBy('name')->get()];
@@ -68,7 +68,7 @@ class InventoryIncidentController extends Controller
             abort_if($cost === null, 422, 'Indica el valor total del sobrante porque el insumo no tiene existencias para calcular su costo.');
             $id = DB::table('inventory_incidents')->insertGetId(['request_id' => $d['request_id'], 'kind' => $d['kind'], 'item_id' => $i->id, 'system_milli' => $i->stock_milli, 'system_value_cents' => $i->stock_value_cents,
                 'counted_milli' => $d['kind'] === 'desvio' ? $d['counted_milli'] : null, 'delta_milli' => $delta, 'cost_cents' => $cost,
-                'snapshot_movement_id' => $this->ledger->latestStockMovement($i->id), 'reason' => trim($d['reason']), 'notes' => $d['notes'] ?? null, 'state' => 'pending', 'created_by' => $request->user()->id, 'created_at' => now()]);
+                'snapshot_movement_id' => DB::table('inventory_movements')->where('item_id', $i->id)->max('id'), 'reason' => trim($d['reason']), 'notes' => $d['notes'] ?? null, 'state' => 'pending', 'created_by' => $request->user()->id, 'created_at' => now()]);
             OperationsAudit::record($request->user()->id, 'inventario.incidencia.registrada', 'incidencia', $id);
 
             return ['id' => $id];
@@ -86,9 +86,9 @@ class InventoryIncidentController extends Controller
             abort_unless($e->state === 'pending', 409, 'El registro ya fue aplicado o anulado.');
             $i = DB::table('inventory_items')->where('id', $e->item_id)->lockForUpdate()->first();
             abort_unless($i->stock_milli === $e->system_milli && $i->stock_value_cents === $e->system_value_cents
-                && $this->ledger->latestStockMovement($i->id) === $e->snapshot_movement_id, 409, 'Hubo movimientos después del conteo. Anula el pendiente y registra un nuevo conteo o pérdida.');
+                && DB::table('inventory_movements')->where('item_id', $i->id)->max('id') === $e->snapshot_movement_id, 409, 'Hubo movimientos después del conteo. Anula el pendiente y registra un nuevo conteo o pérdida.');
             $this->ledger->itemMovement($i->id, $e->delta_milli, $e->delta_milli > 0 ? $e->cost_cents : null, ['user_id' => $request->user()->id, 'type' => $e->kind === 'merma' ? 'merma' : 'ajuste_conteo', 'reason' => $e->reason]);
-            $movement = $this->ledger->latestStockMovement($i->id);
+            $movement = DB::table('inventory_movements')->where('item_id', $i->id)->max('id');
             DB::table('inventory_incidents')->where('id', $id)->update(['state' => 'applied', 'applied_by' => $request->user()->id, 'applied_at' => now(), 'movement_id' => $movement]);
             OperationsAudit::record($request->user()->id, 'inventario.incidencia.aplicada', 'incidencia', $id);
 
@@ -109,7 +109,7 @@ class InventoryIncidentController extends Controller
             abort_unless($request->user()->role === 'admin' || ($e->state === 'pending' && $e->created_by === $request->user()->id), 403);
             $reverse = null;
             if ($e->state === 'applied') {
-                abort_unless($this->ledger->latestStockMovement($e->item_id) === $e->movement_id, 409, 'El insumo tiene movimientos posteriores. No se puede revertir automáticamente.');
+                abort_unless(DB::table('inventory_movements')->where('item_id', $e->item_id)->max('id') === $e->movement_id, 409, 'El insumo tiene movimientos posteriores. No se puede revertir automáticamente.');
                 $i = DB::table('inventory_items')->where('id', $e->item_id)->lockForUpdate()->first();
                 abort_if($i->stock_milli - $e->delta_milli < 0 || $i->stock_value_cents - $e->cost_cents < 0, 422, 'No hay stock o valor suficiente para revertir.');
                 DB::table('inventory_items')->where('id', $i->id)->update(['stock_milli' => $i->stock_milli - $e->delta_milli, 'stock_value_cents' => $i->stock_value_cents - $e->cost_cents]);

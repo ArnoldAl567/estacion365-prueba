@@ -1,0 +1,559 @@
+<app-operations-theme>
+@if (loading()) {
+  <main class="ops-loading">
+    <img src="/brand/logo-full.png" alt="La Estación 365" /><span class="loader"></span>
+    <p>Preparando tu espacio de trabajo…</p>
+  </main>
+} @else if (!api.user()) {
+  <app-operations-access
+    [initialized]="api.initialized()"
+    [busy]="busy()"
+    [error]="error()"
+    (credentialsSubmitted)="signIn($event)"
+    (retry)="initialize()"
+  />
+} @else {
+  <ng-template #workspaceNavigation>
+      <nav aria-label="Gestión del restaurante">
+        @for (group of visibleNav(); track group.label) {
+          <div class="nav-group" [class.grouped]="group.pages.length > 1"
+            [class.collapsed]="group.pages.length > 1 && !expandedGroups().includes(group.label)">
+            @if (group.pages.length > 1) {
+              <button class="nav-group-toggle nav-root-item" type="button"
+                [class.current-group]="activeGroup() === group.label"
+                [attr.aria-expanded]="expandedGroups().includes(group.label)"
+                (click)="toggleNavGroup(group.label)">
+                <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="group.icon" /></svg>
+                <span>{{ group.label }}</span>
+                <svg class="group-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+            }
+            <div class="nav-group-links">
+              @for (entry of group.entries; track entry.id) {
+                <a
+                  [href]="viewUrl(entry.id)"
+                  (click)="navigate($event, entry.id)"
+                  [class.nav-root-item]="group.pages.length === 1"
+                  [class.active]="isNavPageActive(entry.id)"
+                  [attr.aria-label]="entry.label"
+                  [attr.title]="entry.label"
+                  [attr.aria-current]="isNavPageActive(entry.id) ? 'page' : null"
+                >
+                  @if (group.pages.length === 1) {
+                    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="group.icon" /></svg>
+                  }
+                  <span class="nav-label">{{ entry.label }}</span>
+                </a>
+              }
+            </div>
+          </div>
+        }
+      </nav>
+  </ng-template>
+  <div class="ops-layout">
+    <aside class="ops-sidebar desktop-navigation">
+      <a href="/" class="sidebar-logo"><img src="/brand/logo-full.png" alt="La Estación 365" /></a>
+      <p class="navigation-caption">GESTIÓN DEL RESTAURANTE</p>
+      <ng-container [ngTemplateOutlet]="workspaceNavigation" />
+      <div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener">Abrir carta digital <span aria-hidden="true">↗</span></a></div>
+    </aside>
+    <dialog class="ops-sidebar mobile-navigation" #navigationDialog aria-labelledby="navigation-title">
+      <div class="mobile-navigation-header">
+        <h2 id="navigation-title">La Estación 365</h2>
+        <button type="button" class="icon-button" (click)="closeNavigation()" aria-label="Cerrar menú">×</button>
+      </div>
+      <ng-container [ngTemplateOutlet]="workspaceNavigation" />
+      <div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener">Abrir carta digital <span aria-hidden="true">↗</span></a></div>
+    </dialog>
+
+    <div class="ops-workspace">
+      <header class="ops-topbar">
+        <div class="workspace-location">
+          <button class="icon-button navigation-trigger" type="button" aria-haspopup="dialog" aria-label="Abrir menú" (click)="openNavigation()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
+          <div class="breadcrumb">
+          @if (activeGroup() !== pageTitle()) { {{ activeGroup() }} <span>/</span> }
+          <strong>{{ pageTitle() }}</strong>
+          </div>
+        </div>
+        <div class="topbar-account">
+          <span class="staff-avatar">{{ api.user()?.name?.charAt(0) }}</span>
+          <div>
+            <strong>{{ api.user()?.name }}</strong
+            ><small>{{ currentRole() }}</small>
+          </div>
+          <button
+            class="icon-button"
+            type="button"
+            (click)="signOut()"
+            [disabled]="busy()"
+            aria-label="Cerrar sesión"
+            title="Cerrar sesión"
+          >
+            <svg viewBox="0 0 24 24"><path d="M9 3H4v18h5M13 8l5 4-5 4M8 12h12" /></svg>
+          </button>
+        </div>
+      </header>
+      <main class="ops-main">
+        <section class="ops-heading">
+          <div>
+            @if (view() !== 'analytics' && view() !== 'reports') {
+              <div class="date-eyebrow">
+                {{ now() | date: 'EEEE d MMMM' : '-0500' : 'es-PE' }} <span>·</span> LA ESTACIÓN 365
+              </div>
+            }
+            <h1>{{ pageTitle() }}</h1>
+            @if (pageDescription()) { <p>{{ pageDescription() }}</p> }
+          </div>
+          @if (view() === 'salon' || view() === 'kitchen') { <div class="heading-actions">
+            @if (canTakeOrders()) {
+              <a class="ops-secondary public-menu-link" href="/" target="_blank" rel="noopener noreferrer" title="Abrir la misma carta digital que ven los clientes en otra pestaña">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v16M3 3h5a4 4 0 0 1 4 2 4 4 0 0 1 4-2h5v16h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z" /></svg>
+                Ver carta digital
+              </a>
+            }
+            <span class="connection" [class.offline]="!online()"
+              ><i></i>{{ online() ? 'En vivo' : 'Sin conexión' }}</span
+            ><button
+              class="ops-secondary sound-button"
+              [class.enabled]="soundReady()"
+              [attr.aria-pressed]="sound()"
+              type="button"
+              (click)="toggleSound()"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+                @if (!soundReady()) {
+                  <path d="m3 3 18 18" />
+                }</svg
+              >{{ soundReady() ? 'Avisos activados' : sound() ? 'Silenciar avisos' : 'Activar sonido' }}
+            </button>
+          </div> }
+        </section>
+
+        @if (canViewOrders() && sound() && !soundReady()) {
+          <p class="sound-hint" role="status">Haz clic en el panel para reactivar el sonido.</p>
+        }
+
+        @if (error()) {
+          <div class="ops-alert error" role="alert">
+            <span>{{ error() }}</span
+            ><button type="button" (click)="error.set(''); refresh()">Reintentar</button>
+          </div>
+        }
+        @if (connectionError()) {
+          <div class="ops-alert error" role="alert">
+            <span>{{ connectionError() }}</span>
+            <button type="button" (click)="refresh()">Reconectar</button>
+          </div>
+        }
+        @if (notice()) {
+          <div class="ops-alert success" role="status">
+            <span>{{ notice() }}</span
+            ><button type="button" (click)="dismissNotice()" aria-label="Cerrar aviso">×</button>
+          </div>
+        }
+
+        @if (view() === 'kitchen') {
+          <section
+            class="ops-stats"
+            [class.kitchen-summary]="view() === 'kitchen'"
+            aria-label="Resumen de pedidos"
+          >
+            @for (status of lanes; track status.id) {
+              <button
+                class="metric"
+                [class]="'metric ' + status.id"
+                type="button"
+                (click)="selectStatus(status.id)"
+              >
+                <span class="metric-heading"
+                  ><i></i
+                  ><span class="metric-label">{{
+                    status.label === 'Pendiente'
+                      ? 'Por atender'
+                      : status.label === 'Listo'
+                        ? 'Listos para entregar'
+                        : 'En preparación'
+                  }}</span
+                  ><span class="metric-short">{{ status.label }}</span
+                  ><svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m7 17 10-10M7 7h10v10" /></svg></span
+                ><strong>{{ counts()[status.id].toString().padStart(2, '0') }}</strong
+                ><small>{{
+                  status.id === 'pending'
+                    ? 'Esperando a cocina'
+                    : status.id === 'preparing'
+                      ? 'Manos a la obra'
+                      : 'El último paso del servicio'
+                }}</small>
+              </button>
+            }
+            <div class="metric today">
+              <span class="metric-heading"
+                >Pedidos de hoy
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 5h14v16H5V5ZM8 2v6M16 2v6M5 10h14M9 14h2M13 17h2" /></svg></span
+              ><strong>{{ summary().todayCount.toString().padStart(2, '0') }}</strong
+              ><small
+                >{{
+                  summary().todayTotalCents / 100
+                    | currency: 'PEN' : 'symbol-narrow' : '1.2-2' : 'es-PE'
+                }}
+                en pedidos</small
+              >
+            </div>
+          </section>
+        }
+
+        @if (canTakeOrders() && editor(); as draft) {
+          <app-operations-order-form
+            [order]="draft === 'new' ? null : draft"
+            [initialTable]="editorTable()"
+            [initialTableId]="editorTableId()"
+            [initialMethod]="view() === 'salon' ? 'table' : 'pickup'"
+            (saved)="orderSaved($event)"
+            (closed)="editor.set(null)"
+          />
+        }
+
+        @if (view() === 'salon') {
+          <app-operations-salon [orders]="orders()" [online]="online()" [canConfigure]="isAdmin()" [settingsMode]="page() === 'settings-tables'"
+            (newOrder)="openEditor('new', $event.label, $event.id)"
+            (orderDetails)="openDetails($event)"
+            (editOrder)="openEditor($event)"
+            (layoutSaved)="salonLayoutSaved()"
+          />
+        }
+
+        @if (view() === 'kitchen') {
+          <section class="workflow-card kitchen-tools" aria-label="Seguimiento de pedidos">
+            <div class="workflow-section-heading">
+              <h2>Todos los pedidos</h2>
+              @if (canTakeOrders()) { <button class="ops-primary" type="button" (click)="openEditor('new')">+ Nuevo pedido</button> }
+            </div>
+            <div class="workflow-filters">
+              <label>Modalidad<select [ngModel]="methodFilter()" (ngModelChange)="methodFilter.set($event)">
+                <option value="all">Todas las modalidades</option><option value="table">Mesa</option><option value="delivery">Delivery</option><option value="pickup">Para recoger</option>
+              </select></label>
+              <label>Estado<select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+                <option value="all">Todos los estados</option>@for (status of lanes; track status.id) { <option [value]="status.id">{{ status.label }}</option> }
+              </select></label>
+              <label>Buscar pedido<input type="search" aria-label="Buscar pedido, cliente o mesa" placeholder="Número, cliente o mesa" [ngModel]="search()" (ngModelChange)="search.set($event)"></label>
+            </div>
+          </section>
+          <app-operations-kitchen
+            [orders]="filteredOrders()"
+            [canPrepare]="canPrepare()"
+            [canEdit]="canTakeOrders()"
+            (editRequested)="openEditor($event)"
+            [changing]="changing()"
+            [now]="now()"
+            (detailsRequested)="openDetails($event)"
+            (advanced)="advance($event)"
+            (ticketAdvanced)="advanceTicket($event)"
+            (cancellationRequested)="requestCancellation($event)"
+          />
+        }
+
+        @if (view() === 'history') {
+          <section class="ops-card">
+            <div class="card-title">
+              <div>
+                <h2>Pedidos entregados y cancelados</h2>
+                <p>
+                  {{ pagination().total }}
+                  {{ pagination().total === 1 ? 'pedido encontrado' : 'pedidos encontrados' }}
+                </p>
+              </div>
+            </div>
+            <form class="history-filters" (ngSubmit)="loadHistory()">
+              <label
+                >Fecha de recepción<input
+                  type="date"
+                  name="date"
+                  [(ngModel)]="historyDate" /></label
+              ><label class="history-search-label"
+                >Pedido o cliente<input
+                  type="search"
+                  name="search"
+                  placeholder="Número, nombre o celular"
+                  [(ngModel)]="historySearch" /></label
+              ><button type="submit" class="ops-primary" [disabled]="historyLoading()">
+                {{ historyLoading() ? 'Buscando…' : 'Buscar pedidos' }}</button
+              ><button
+                type="button"
+                class="text-button"
+                (click)="historyDate = ''; historySearch = ''; loadHistory()"
+              >
+                Ver todo
+              </button>
+            </form>
+            <div class="ops-table-wrap">
+              <table class="ops-table">
+                <thead>
+                  <tr>
+                    <th>Pedido</th>
+                    <th>Cliente</th>
+                    <th>Fecha</th>
+                    <th>Modalidad</th>
+                    <th>Importe</th>
+                    <th>Estado</th>
+                    <th><span class="visually-hidden">Detalle</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (order of history(); track order.id) {
+                    <tr>
+                      <td data-label="Pedido">
+                        <button class="order-number" (click)="openDetails(order)">
+                          #{{ order.number }}
+                        </button>
+                      </td>
+                      <td data-label="Cliente">
+                        <strong>{{ order.customerName || 'Sin nombre' }}</strong
+                        ><small>{{ order.customerPhone }}</small>
+                      </td>
+                      <td data-label="Fecha">
+                        {{ order.createdAt | date: 'dd/MM/yyyy HH:mm' : '-0500' }}
+                      </td>
+                      <td data-label="Modalidad">{{ staffOrderMethod(order) }}</td>
+                      <td data-label="Importe">
+                        <strong>{{
+                          order.totalCents / 100
+                            | currency: 'PEN' : 'symbol-narrow' : '1.2-2' : 'es-PE'
+                        }}</strong>
+                      </td>
+                      <td data-label="Estado">
+                        <span [class]="'status-badge ' + order.status">{{ statusLabel(order.status) }}</span>
+                      </td>
+                      <td data-label="Detalle">
+                        <button class="detail-button" (click)="openDetails(order)">
+                          Ver detalle →
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (historyLoading() && !history().length) {
+              <div class="ops-empty compact" role="status"><span class="ui-spinner" aria-hidden="true"></span> Buscando pedidos…</div>
+            } @else if (!history().length) {
+              <div class="ops-empty compact">
+                <h3>No se encontraron pedidos cerrados</h3>
+                <p>Los pedidos pasan al historial cuando se entregan o se cancelan.</p>
+              </div>
+            }
+            <footer class="pagination">
+              <span>Página {{ pagination().page }} de {{ pagination().lastPage }}</span>
+              <div>
+                <button
+                  type="button"
+                  [disabled]="pagination().page <= 1 || historyLoading()"
+                  (click)="loadHistory(pagination().page - 1)"
+                >
+                  ← Anterior</button
+                ><button
+                  type="button"
+                  [disabled]="pagination().page >= pagination().lastPage || historyLoading()"
+                  (click)="loadHistory(pagination().page + 1)"
+                >
+                  Siguiente →
+                </button>
+              </div>
+            </footer>
+          </section>
+        }
+
+        @if (view() === 'users' && isAdmin()) {
+          <div class="team-layout">
+            <section class="ops-card">
+              <div class="card-title">
+                <div>
+                  <h2>Usuarios del sistema</h2>
+                  <p>Gestiona las cuentas de tu equipo.</p>
+                </div>
+                <button class="ops-primary" type="button" (click)="editUser()">
+                  + Agregar usuario
+                </button>
+              </div>
+              <div class="staff-list">
+                @for (user of users(); track user.id) {
+                  <article class="staff-row" [class.inactive]="!user.active">
+                    <span class="staff-avatar large" [class.kitchen]="user.role === 'kitchen'">{{
+                      user.name.charAt(0)
+                    }}</span>
+                    <div class="staff-name">
+                      <h3>
+                        {{ user.name }}
+                        @if (user.id === api.user()?.id) {
+                          <small>Tú</small>
+                        }
+                      </h3>
+                      <span>{{ user.username }}</span>
+                    </div>
+                    <span [class]="'role-badge ' + user.role">{{
+                      roleLabels[user.role]
+                    }}</span
+                    ><span class="staff-active"
+                      ><i [class.disabled]="!user.active"></i
+                      >{{ user.active ? 'Activo' : 'Inactivo' }}</span
+                    >
+                    <div class="staff-actions">
+                      <button type="button" (click)="editUser(user)">Editar</button
+                      ><button
+                        type="button"
+                        [disabled]="busy() || user.id === api.user()?.id"
+                        (click)="toggleUser(user)"
+                      >
+                        {{ user.active ? 'Desactivar' : 'Activar' }}
+                      </button>
+                    </div>
+                  </article>
+                }
+              </div>
+              <div class="permission-summary">
+                <h3>Permisos por función</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Función</th>
+                      <th>Acceso</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (access of roleAccess; track access[0]) {
+                      <tr><td>{{ access[0] }}</td><td>{{ access[1] }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            @if (staffForm(); as form) {
+              <app-record-dialog [title]="form.id ? 'Editar acceso' : 'Nuevo usuario'" [busy]="busy()" (closed)="staffForm.set(null)">
+              <section class="ops-card staff-editor">
+                @if (error()) { <p class="workflow-error" role="alert">{{ error() }}</p> }
+
+                <form #staffEditor="ngForm" (ngSubmit)="staffEditor.valid && saveUser()">
+                  <fieldset class="record-form-fields" [disabled]="busy()">
+                  <label for="staff-name">Nombre</label
+                  ><input
+                    id="staff-name"
+                    name="name"
+                    required
+                    minlength="2"
+                    maxlength="120"
+                    [(ngModel)]="form.name"
+                  /><label for="staff-username">Usuario</label
+                  ><input
+                    id="staff-username"
+                    name="username"
+                    required
+                    minlength="3"
+                    maxlength="40"
+                    pattern="[A-Za-z0-9_-]+"
+                    [disabled]="!!form.id"
+                    [(ngModel)]="form.username"
+                  /><label for="staff-role">Función</label
+                  ><select id="staff-role" name="role" [(ngModel)]="form.role">
+                    @for (role of roles; track role[0]) { <option [value]="role[0]">{{ role[1] }}</option> }
+                  </select
+                  ><label for="staff-password">{{
+                    form.id ? 'Nueva contraseña (opcional)' : 'Contraseña'
+                  }}</label
+                  ><input
+                    id="staff-password"
+                    name="password"
+                    type="password"
+                    [required]="!form.id"
+                    minlength="10"
+                    maxlength="128"
+                    autocomplete="new-password"
+                    [(ngModel)]="form.password"
+                    placeholder="Mínimo 10 caracteres"
+                  /><button class="ops-primary" type="submit" [disabled]="busy() || staffEditor.invalid">
+                    {{ busy() ? 'Guardando…' : 'Guardar acceso' }} →
+                  </button>
+                  </fieldset>
+                </form>
+              </section>
+              </app-record-dialog>
+            }
+          </div>
+        }
+        @if (view() === 'catalog' && isAdmin()) {
+          <app-admin-panel [embedded]="true" />
+        }
+        @if (view() === 'reports' && isAdmin()) {
+          <app-operations-workflow-reports [page]="page()" />
+        }
+        @if (view() === 'analytics') {
+          <app-operations-sales-reports [page]="page()" />
+        }
+        @if (view() === 'categories' || view() === 'modifiers') {
+          <app-operations-menu-settings [page]="page()" />
+        }
+        @if (view() === 'cash') {
+          <app-operations-cash [page]="page()" (changed)="refresh()" (closedShift)="selectView('cash-history')" />
+        }
+        @if (view() === 'inventory') {
+          @if (page() === 'inventory-incidents') { <app-inventory-incidents /> }
+          @else { <app-operations-inventory [page]="page()" (pageRequested)="navigate($event.event, $event.id)" /> }
+        }
+        @if (view() === 'settings') {
+          <app-operations-settings [page]="page()" />
+        }
+      </main>
+    </div>
+  </div>
+
+  @if (selected(); as order) {
+    <app-operations-order-detail
+      [data]="order"
+      [canPrepare]="canPrepare()"
+      [busy]="changing().has(order.id)"
+      (closed)="selected.set(null)"
+      (advanced)="advance($event)"
+      (cancellationRequested)="requestCancellation($event)"
+    />
+  }
+  <dialog
+    #cancellationDialog
+    class="cancel-dialog"
+    aria-labelledby="cancel-order-title"
+    aria-describedby="cancel-order-description"
+    (close)="cancellation.set(null)"
+    (cancel)="changing().has(cancellation()?.id ?? -1) && $event.preventDefault()"
+  >
+    @let cancelling = changing().has(cancellation()?.id ?? -1);
+    <form (ngSubmit)="confirmCancellation()" [attr.aria-busy]="cancelling">
+      <h2 id="cancel-order-title">Cancelar pedido #{{ cancellation()?.number }}</h2>
+      <p id="cancel-order-description">La comanda saldrá de Cocina y quedará como cancelada en el Historial.</p>
+      <label for="cancel-reason">Motivo de la cancelación</label>
+      <textarea
+        id="cancel-reason"
+        name="reason"
+        rows="3"
+        maxlength="240"
+        required
+        autofocus
+        placeholder="Ej. El cliente solicitó la cancelación"
+        [(ngModel)]="cancellationReason"
+        (ngModelChange)="cancellationReviewed.set(false)"
+        [disabled]="cancelling"
+      ></textarea>
+      @if (cancellationReviewed()) { <p role="status">Confirma por segunda vez la cancelación del pedido #{{ cancellation()?.number }}.</p> }
+      @if (cancellationError()) { <p class="cancel-error" role="alert">{{ cancellationError() }}</p> }
+      <div class="cancel-actions">
+        <button class="ops-secondary" type="button" [disabled]="cancelling" (click)="cancellationDialog.close()">Volver</button>
+        <button class="ops-primary cancel-confirm" type="submit" [disabled]="cancelling || !cancellationReason.trim()">
+          {{ cancelling ? 'Cancelando…' : cancellationReviewed() ? 'Confirmar cancelación' : 'Continuar' }}
+        </button>
+      </div>
+    </form>
+  </dialog>
+}
+@if (removalConfirmation.pending()) { <app-removal-confirmation /> }
+</app-operations-theme>

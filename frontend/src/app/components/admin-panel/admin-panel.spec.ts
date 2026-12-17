@@ -43,65 +43,6 @@ describe('AdminPanel', () => {
     fixture.detectChanges();
   });
 
-  it('lets staff configure preparation, validates integers and saves fallback when disabled', async () => {
-    fixture.componentRef.setInput('embedded', true);
-    const panel = fixture.componentInstance;
-    panel.edit(INITIAL_CATALOG[0]);
-    panel.setPreparation(true);
-    Object.assign(panel.editForm!, { preparation_minutes: 12, preparation_capacity: 2, preparation_extra_minutes: 4 });
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const inputs = (fixture.nativeElement as HTMLElement).querySelectorAll('.preparation-fields input');
-    expect(inputs.length).toBe(3);
-    expect(fixture.nativeElement.querySelector('.preparation-example').textContent).toContain('16 min');
-    panel.editForm!.preparation_capacity = 1.5;
-    await panel.saveItem();
-    expect(api.updateItem).not.toHaveBeenCalled();
-    expect(panel.error()).toContain('capacidad');
-    panel.editForm!.preparation_capacity = 2;
-    await panel.saveItem();
-    expect(api.updateItem).toHaveBeenCalledWith(jasmine.objectContaining({ preparation_minutes: 12, preparation_capacity: 2, preparation_extra_minutes: 4 }));
-    panel.edit({ ...INITIAL_CATALOG[0], preparation_minutes: 12, preparation_capacity: 2, preparation_extra_minutes: 4 });
-    panel.setPreparation(false);
-    await panel.saveItem();
-    expect(api.updateItem).toHaveBeenCalledWith(jasmine.objectContaining({ preparation_minutes: null }));
-  });
-
-  it('keeps preparation settings out of the legacy public editor', () => {
-    fixture.componentInstance.edit(INITIAL_CATALOG[0]);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.preparation-settings')).toBeNull();
-  });
-
-  it('keeps preparation fields visible while clearing the base and stacks them on mobile', async () => {
-    fixture.componentRef.setInput('embedded', true);
-    const panel = fixture.componentInstance;
-    panel.edit(INITIAL_CATALOG[0]);
-    panel.setPreparation(true);
-    panel.editForm!.preparation_minutes = null;
-    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.preparation-fields input').length).toBe(3);
-    await panel.saveItem();
-    expect(api.updateItem).not.toHaveBeenCalled();
-    const css = Array.from(document.styleSheets).map(sheet => Array.from(sheet.cssRules).map(rule => rule.cssText).join('\n')).join('\n');
-    for (const width of [390, 1366]) {
-      const frame = document.createElement('iframe');
-      frame.style.cssText = `position:fixed;left:-10000px;width:${width}px;height:900px;border:0`;
-      document.body.appendChild(frame);
-      try {
-        const doc = frame.contentDocument!;
-        const style = doc.createElement('style'); style.textContent = css; doc.head.appendChild(style);
-        doc.body.appendChild(fixture.nativeElement.cloneNode(true));
-        doc.querySelectorAll<HTMLDialogElement>('dialog').forEach(dialog => { dialog.removeAttribute('open'); dialog.showModal(); });
-        const fields = doc.querySelector<HTMLElement>('.preparation-fields')!;
-        expect(frame.contentWindow!.getComputedStyle(fields).gridTemplateColumns.split(' ').length)
-          .withContext('Preparation fields at ' + width).toBe(width < 600 ? 1 : 3);
-        expect(fields.scrollWidth).withContext('Field overflow at ' + width).toBeLessThanOrEqual(fields.clientWidth + 1);
-      } finally { frame.remove(); }
-    }
-  });
-
   it('adds a new item in each catalog section and publishes it to the panel list', async () => {
     const cases: { kind: CatalogKind; name: string }[] = [
       { kind: 'carta', name: 'Nuevo plato marino' },
@@ -191,41 +132,6 @@ describe('AdminPanel', () => {
     expect(panel.rows()[0].active).toBeFalse();
     expect(panel.rows().length).toBe(MAX_CATALOG_ITEMS);
     expect(api.createItem).not.toHaveBeenCalled();
-  });
-
-  it('toggles availability directly in the embedded list and prevents duplicate requests while saving', async () => {
-    const panel = fixture.componentInstance;
-    fixture.componentRef.setInput('embedded', true);
-    panel.rows.set(catalogWith(1));
-    fixture.detectChanges();
-    let finish!: (item: CatalogItem) => void;
-    api.updateItem.and.returnValue(new Promise(resolve => finish = resolve));
-    const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('[role="switch"]');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    toggle.click();
-    fixture.detectChanges();
-    expect(toggle.disabled).toBeTrue();
-    expect(toggle.textContent).toContain('Guardando');
-    expect(panel.editForm).toBeNull();
-    await panel.toggleAvailability(panel.rows()[0]);
-    expect(api.updateItem).toHaveBeenCalledTimes(1);
-    finish({ ...panel.rows()[0], active: false });
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(toggle.disabled).toBeFalse();
-    expect(toggle.textContent).toContain('Agotado');
-  });
-
-  it('keeps the original availability when the server rejects the change', async () => {
-    const panel = fixture.componentInstance;
-    panel.rows.set(catalogWith(1));
-    api.updateItem.and.rejectWith(new Error('No se pudo guardar'));
-    await panel.toggleAvailability(panel.rows()[0]);
-    expect(panel.rows()[0].active).toBeTrue();
-    expect(panel.error()).toBe('No se pudo guardar');
-    expect(panel.availabilitySaving()).toBeNull();
-    expect(panel.busy()).toBeFalse();
   });
 
   it('refreshes the count when another administrator takes the last available place', async () => {

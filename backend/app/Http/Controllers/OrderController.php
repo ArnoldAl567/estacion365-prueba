@@ -3,18 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
-use App\Services\DailyProduction;
-use App\Services\InventoryLedger;
-use App\Services\KitchenTimings;
 use App\Services\MenuCategoryLabels;
-use App\Services\OperationsAudit;
 use App\Services\OrderPricing;
+use App\Services\OperationsAudit;
 use App\Services\ProductionTickets;
 use App\Services\SalonLayout;
+use App\Services\DailyProduction;
+use App\Services\InventoryLedger;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -31,11 +29,6 @@ class OrderController extends Controller
 
         return ['items' => $items, 'prices' => DB::table('menu_prices')->get()->mapWithKeys(fn ($row) => [$row->type => $row->price_cents / 100]),
             'categoryLabels' => MenuCategoryLabels::names()];
-    }
-
-    public function availability(DailyProduction $production): array
-    {
-        return ['available' => (object) $production->currentAvailability()];
     }
 
     public function store(Request $request, OrderPricing $pricing): JsonResponse
@@ -188,32 +181,12 @@ class OrderController extends Controller
         $data = $request->validate([
             'scope' => ['nullable', Rule::in(['active', 'history'])],
             'date' => 'nullable|date_format:Y-m-d', 'search' => 'nullable|string|max:100',
-            'from' => 'nullable|date_format:Y-m-d',
-            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), 'after_or_equal:from')],
-            'status' => ['nullable', Rule::in(['delivered', 'cancelled'])],
-            'method' => ['nullable', Rule::in(['table', 'pickup', 'delivery'])],
-            'table' => 'nullable|string|max:40',
             'page' => 'nullable|integer|min:1',
         ]);
         $query = Order::query();
         if (($data['scope'] ?? 'active') === 'history') {
             $query->whereIn('status', ['delivered', 'cancelled']);
-            if (! empty($data['from'])) {
-                $query->where('created_at', '>=', CarbonImmutable::parse($data['from'], 'America/Lima')->startOfDay()->utc());
-            }
-            if (! empty($data['to'])) {
-                $query->where('created_at', '<', CarbonImmutable::parse($data['to'], 'America/Lima')->addDay()->startOfDay()->utc());
-            }
-            if (! empty($data['status'])) {
-                $query->where('status', $data['status']);
-            }
-            if (! empty($data['method'])) {
-                $query->where('delivery_method', $data['method']);
-            }
-            if (! empty($data['table'])) {
-                $query->where('delivery_method', 'table')->where('table_label', $data['table']);
-            }
-            if (! empty($data['date']) && empty($data['from']) && empty($data['to'])) {
+            if (! empty($data['date'])) {
                 $day = CarbonImmutable::parse($data['date'], 'America/Lima');
                 $query->where('created_at', '>=', $day->startOfDay()->utc())->where('created_at', '<', $day->addDay()->startOfDay()->utc());
             }
@@ -227,12 +200,10 @@ class OrderController extends Controller
                     }
                 });
             }
-            $page = $query->orderByDesc('id')->paginate(10);
+            $page = $query->orderByDesc('id')->paginate(20);
 
             return ['orders' => $page->getCollection()->map(fn ($order) => $order->staffDetails()),
-                'pagination' => ['page' => $page->currentPage(), 'lastPage' => $page->lastPage(), 'total' => $page->total()],
-                'tables' => Order::whereIn('status', ['delivered', 'cancelled'])->where('delivery_method', 'table')
-                    ->whereNotNull('table_label')->where('table_label', '!=', '')->distinct()->orderBy('table_label')->pluck('table_label')];
+                'pagination' => ['page' => $page->currentPage(), 'lastPage' => $page->lastPage(), 'total' => $page->total()]];
         }
 
         $orders = $query->where(fn ($q) => $q->whereIn('status', ['pending', 'preparing', 'ready'])
@@ -249,33 +220,28 @@ class OrderController extends Controller
             ...$order->staffDetails(), 'paidAt' => $payments[$order->id] ?? null,
             'tickets' => $tickets[$order->id] ?? [],
         ]),
-            'summary' => ['todayCount' => (int) $today->count, 'todayTotalCents' => (int) $today->total],
-            'serverNow' => now()->toIso8601String(), 'kitchenTiming' => app(KitchenTimings::class)->read()];
+            'summary' => ['todayCount' => (int) $today->count, 'todayTotalCents' => (int) $today->total]];
     }
 
     public function show(Order $order): array
     {
         $paid = DB::table('order_payments')->where('order_id', $order->id)->value('paid_at');
-
         return ['order' => [...$order->staffDetails(), 'paidAt' => $paid ? CarbonImmutable::parse($paid, 'UTC')->toIso8601String() : null,
             'tickets' => $this->tickets([$order->id])[$order->id] ?? [],
             'events' => $order->events()->with('user:id,name')->get()->map(fn ($event) => [
-                'status' => $event->status, 'at' => $event->created_at->toIso8601String(), 'by' => $event->user?->name ?? 'Carta digital',
-                'edited' => $event->status === 'pending' && $event->reason === 'Edición del pedido',
-                'reason' => $event->reason,
-            ])]];
+            'status' => $event->status, 'at' => $event->created_at->toIso8601String(), 'by' => $event->user?->name ?? 'Carta digital',
+            'edited' => $event->status === 'pending' && $event->reason === 'Edición del pedido',
+            'reason' => $event->reason,
+        ])]];
     }
 
-    private function tickets(array $ids): Collection
+    private function tickets(array $ids): \Illuminate\Support\Collection
     {
         return DB::table('production_tickets')->join('production_centers', 'production_centers.code', '=', 'production_tickets.center')
             ->whereIn('order_id', $ids)
             ->select('production_tickets.*', 'production_centers.name', 'production_centers.printer')->orderBy('production_tickets.id')
             ->get()->groupBy('order_id')->map(fn ($tickets) => $tickets->map(fn ($ticket) => [
                 'center' => $ticket->center, 'name' => $ticket->name, 'status' => $ticket->status, 'printer' => $ticket->printer,
-                'startedAt' => $ticket->started_at ? CarbonImmutable::parse($ticket->started_at, 'UTC')->toIso8601String() : null,
-                'preparationMinutes' => $ticket->preparation_minutes === null ? null : (int) $ticket->preparation_minutes,
-                'readyAt' => $ticket->ready_at ? CarbonImmutable::parse($ticket->ready_at, 'UTC')->toIso8601String() : null,
                 'items' => json_decode($ticket->items, true, flags: JSON_THROW_ON_ERROR),
             ])->values());
     }
@@ -300,11 +266,8 @@ class OrderController extends Controller
             abort_if($cancelling && DB::table('order_payments')->where('order_id', $current->id)->exists(), 409, 'El pedido ya fue cobrado y requiere una devolución antes de cancelarse.');
             $allowed = $cancelling ? isset($next[$current->status]) : ($next[$current->status] ?? null) === $data['status'];
             abort_unless($allowed, 422, 'Este cambio de estado no está permitido.');
-            if ($cancelling) {
-                app(DailyProduction::class)->cancel($current);
-            } else {
-                app(DailyProduction::class)->start($current, $request->user()->id);
-            }
+            if ($cancelling) app(DailyProduction::class)->cancel($current);
+            else app(DailyProduction::class)->start($current, $request->user()->id);
             $current->status = $data['status'];
             $current->save();
             $this->production->bulkStatus($current, $data['status']);

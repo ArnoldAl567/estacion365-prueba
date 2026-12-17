@@ -36,25 +36,8 @@ class InventoryLedger
         return $cost;
     }
 
-    public function recordPurchaseAmount(int $item, int $cost, array $context): void
-    {
-        // A purchase amount without a measured quantity stays outside stock valuation.
-        $this->record([...$context, 'item_id' => $item, 'quantity_milli' => 0, 'cost_cents' => $cost]);
-    }
-
-    public function latestStockMovement(int $item): ?int
-    {
-        return DB::table('inventory_movements')->where('item_id', $item)->where('quantity_milli', '!=', 0)->max('id');
-    }
-
     public function reversePurchaseLine(object $line, int $actor, string $reason): void
     {
-        $context = ['purchase_id' => $line->purchase_id, 'user_id' => $actor, 'type' => 'anulacion_compra', 'reason' => $reason];
-        if ((int) $line->quantity_milli === 0) {
-            $this->recordPurchaseAmount($line->item_id, -$line->cost_cents, $context);
-
-            return;
-        }
         $item = DB::table('inventory_items')->where('id', $line->item_id)->lockForUpdate()->first();
         abort_unless($item, 422, 'El insumo de la compra no existe.');
         abort_if(DB::table('inventory_movements')->where('item_id', $line->item_id)->where('id', '>', $line->id)
@@ -67,8 +50,9 @@ class InventoryLedger
         abort_if($quantity === 0 && $value !== 0, 422, 'La anulación dejaría un valor sin existencias. Revisa los movimientos del insumo.');
         // Reverse the original purchase cost, not today's weighted average.
         DB::table('inventory_items')->where('id', $item->id)->update(['stock_milli' => $quantity, 'stock_value_cents' => $value]);
-        $this->record([...$context, 'item_id' => $item->id, 'quantity_milli' => -$line->quantity_milli,
-            'cost_cents' => -$line->cost_cents]);
+        $this->record(['item_id' => $item->id, 'purchase_id' => $line->purchase_id, 'user_id' => $actor,
+            'type' => 'anulacion_compra', 'quantity_milli' => -$line->quantity_milli,
+            'cost_cents' => -$line->cost_cents, 'reason' => $reason]);
     }
 
     public function useBatch(object $batch, int $portions, array $context): int

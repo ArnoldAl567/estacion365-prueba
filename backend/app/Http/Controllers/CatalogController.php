@@ -155,19 +155,8 @@ class CatalogController extends Controller
             'price' => ['nullable', Rule::requiredIf($creating && $kind === 'carta'), 'numeric', 'decimal:0,2', 'min:0', 'max:9999.99'],
             'image_url' => ($creating ? 'required' : 'sometimes|nullable').'|string|max:2048',
             'active' => $presence.'|boolean',
-            'preparation_minutes' => 'sometimes|nullable|integer|min:1|max:240',
-            'preparation_capacity' => [Rule::requiredIf($request->input('preparation_minutes') !== null), 'integer', 'min:1', 'max:200'],
-            'preparation_extra_minutes' => [Rule::requiredIf($request->input('preparation_minutes') !== null), 'integer', 'min:0', 'max:240'],
         ]);
         $fields = [];
-        if (array_key_exists('preparation_minutes', $data)) {
-            $configured = $data['preparation_minutes'] !== null;
-            $fields['preparation_minutes'] = $configured ? (int) $data['preparation_minutes'] : null;
-            $fields['preparation_capacity'] = $configured ? (int) $data['preparation_capacity'] : 1;
-            $fields['preparation_extra_minutes'] = $configured ? (int) $data['preparation_extra_minutes'] : 0;
-        } elseif (array_key_exists('preparation_capacity', $data) || array_key_exists('preparation_extra_minutes', $data)) {
-            throw ValidationException::withMessages(['preparation_minutes' => 'Indica el tiempo base junto con la capacidad y el tiempo adicional.']);
-        }
         foreach (['name', 'active'] as $field) {
             if (array_key_exists($field, $data)) {
                 $fields[$field] = $data[$field];

@@ -13,9 +13,6 @@ export interface CatalogItem {
   image_url: string | null;
   active: boolean;
   sort_order: number;
-  preparation_minutes?: number | null;
-  preparation_capacity?: number;
-  preparation_extra_minutes?: number;
 }
 
 export interface DailyPrices {
