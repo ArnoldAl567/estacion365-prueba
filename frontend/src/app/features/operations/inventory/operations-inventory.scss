@@ -1,0 +1,70 @@
+.recipe-ingredients-summary {
+  display: grid;
+  gap: 8px;
+  width: 320px;
+  max-width: 100%;
+}
+.recipe-ingredients-count { color: var(--ui-dark-ink, #244d43); font-size: 13px; }
+.recipe-ingredient-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.recipe-ingredient-tag {
+  max-width: 105px;
+  padding: 4px 8px;
+  border: 1px solid var(--ui-dark-line, #d6e7e0);
+  border-radius: 6px;
+  background: var(--ui-dark-subtle, #eff7f3);
+  color: var(--ui-dark-muted, #38594e);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recipe-ingredients-more { color: var(--ui-dark-muted, #42616e); font-size: 11px; font-weight: 650; white-space: nowrap; }
+@media (max-width: 600px) {
+  .recipe-ingredients-summary { width: 220px; }
+}
+.ingredient-tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px; width: fit-content; max-width: 100%; background: var(--ui-dark-subtle, #e7eef2); border-radius: 12px; }
+.ingredient-tabs a { padding: 11px 16px; border-radius: 8px; text-decoration: none; color: var(--ui-dark-muted, #405c6b); font-size: 13px; font-weight: 650; transition: background .15s; }
+.ingredient-tabs a:hover { background: var(--ui-dark-hover, #f5f9fb); }
+.ingredient-tabs a.active { background: var(--ui-dark-surface, #fff); color: var(--ui-dark-green, #14694e); box-shadow: 0 2px 5px #183c4512; }
+.ingredient-tabs a:focus-visible { outline: 3px solid var(--ui-focus); outline-offset: 2px; }
+.production-heading {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+
+.production-heading label {
+  display: grid;
+  gap: 6px;
+}
+.workflow-filters.movement-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+}
+.movement-range-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+@media (max-width: 850px) {
+  .workflow-filters.movement-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .movement-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 600px) {
+  .workflow-filters.movement-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.purchase-amount-only {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.purchase-amount-only input { width: 18px; height: 18px; flex: none; accent-color: var(--ui-accent, #167053); }
+.purchase-amount-only small { display: block; color: var(--ui-muted, #596d79); font-size: 14px; }

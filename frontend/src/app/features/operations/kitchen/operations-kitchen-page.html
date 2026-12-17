@@ -1,0 +1,64 @@
+<section
+            class="ops-stats kitchen-summary"
+            aria-label="Resumen de pedidos"
+          >
+            @for (status of lanes; track status.id) {
+              <button
+                class="metric"
+                [class]="'metric ' + status.id"
+                type="button"
+                (click)="selectStatus(status.id)"
+              >
+                <span class="metric-heading"
+                  ><i></i
+                  ><span class="metric-label">{{
+                    status.label === 'Pendiente'
+                      ? 'Por atender'
+                      : status.label === 'Listo'
+                        ? 'Listos para entregar'
+                        : 'En preparación'
+                  }}</span
+                  ><span class="metric-short">{{ status.label }}</span
+                  ><svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m7 17 10-10M7 7h10v10" /></svg></span
+                ><strong>{{ counts()[status.id].toString().padStart(2, '0') }}</strong
+                >
+              </button>
+            }
+            <div class="metric today">
+              <span class="metric-heading"
+                >Pedidos de hoy
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 5h14v16H5V5ZM8 2v6M16 2v6M5 10h14M9 14h2M13 17h2" /></svg></span
+              >
+              <strong>{{ feed.summary().todayCount.toString().padStart(2, '0') }}</strong>
+              <small>{{ feed.summary().todayTotalCents / 100 | currency: 'PEN' : 'symbol-narrow' : '1.2-2' : 'es-PE' }}</small>
+            </div>
+          </section>
+<section class="workflow-card kitchen-tools filter-controls" aria-label="Filtros de pedidos">
+            <div class="workflow-filters">
+              <label>Modalidad<select [ngModel]="methodFilter()" (ngModelChange)="methodFilter.set($event)">
+                <option value="all">Todas las modalidades</option><option value="table">Mesa</option><option value="delivery">Delivery</option><option value="pickup">Para recoger</option>
+              </select></label>
+              <label>Estado<select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+                <option value="all">Todos los estados</option>@for (status of lanes; track status.id) { <option [value]="status.id">{{ status.label }}</option> }
+              </select></label>
+              <label>Buscar pedido<input type="search" aria-label="Buscar pedido, cliente o mesa" placeholder="Número, cliente o mesa" [ngModel]="search()" (ngModelChange)="search.set($event)"></label>
+            </div>
+            <div class="workflow-inline filter-actions">
+              <button class="ops-secondary" type="button" (click)="clearFilters()">Limpiar filtros</button>
+            </div>
+          </section>
+          <app-operations-kitchen
+            [timing]="feed.kitchenTiming()"
+            [orders]="filteredOrders()"
+            [canPrepare]="permissions.canPrepare()"
+            [canEdit]="permissions.canTakeOrders()"
+            (editRequested)="actions.openEditor($event)"
+            [changing]="actions.changing()"
+            [now]="feed.now()"
+            (detailsRequested)="actions.openDetails($event)"
+            (advanced)="actions.advance($event)"
+            (ticketAdvanced)="actions.advanceTicket($event)"
+            (cancellationRequested)="actions.requestCancellation($event)"
+          />

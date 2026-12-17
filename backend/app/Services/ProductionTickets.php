@@ -20,7 +20,8 @@ class ProductionTickets
     {
         $tickets = DB::table('production_tickets')->where('order_id', $order->id);
         match ($target) {
-            'preparing' => $tickets->where('status', 'pending')->update(['status' => $target, 'started_at' => now()]),
+            'preparing' => $tickets->where('status', 'pending')->update(['status' => $target, 'started_at' => now(),
+                'preparation_minutes' => app(PreparationEstimate::class)->minutes($order->items)]),
             'ready' => $tickets->where('status', '!=', 'ready')->update(['status' => $target, 'ready_at' => now()]),
             'cancelled' => $tickets->update(['status' => $target]),
             default => null,
@@ -30,6 +31,7 @@ class ProductionTickets
     public function advance(int $orderId, string $center, string $expected, int $revision, int $actor): Order
     {
         abort_unless($center === 'kitchen', 422, 'La preparación se gestiona únicamente en Cocina.');
+
         return DB::transaction(function () use ($orderId, $center, $expected, $revision, $actor) {
             app(InventoryLedger::class)->lock();
             $order = Order::lockForUpdate()->findOrFail($orderId);
@@ -40,7 +42,11 @@ class ProductionTickets
             abort_unless($ticket && $ticket->status === $expected, 409, 'La comanda ya cambió de estado.');
             app(DailyProduction::class)->start($order, $actor, json_decode($ticket->items, true, flags: JSON_THROW_ON_ERROR));
             $next = $expected === 'pending' ? 'preparing' : 'ready';
-            $query->update(['status' => $next, ($next === 'preparing' ? 'started_at' : 'ready_at') => now()]);
+            $changes = ['status' => $next, ($next === 'preparing' ? 'started_at' : 'ready_at') => now()];
+            if ($next === 'preparing') {
+                $changes['preparation_minutes'] = app(PreparationEstimate::class)->minutes(json_decode($ticket->items, true, flags: JSON_THROW_ON_ERROR));
+            }
+            $query->update($changes);
             $status = DB::table('production_tickets')->where('order_id', $orderId)->where('status', '!=', 'ready')->exists() ? 'preparing' : 'ready';
             if ($order->status !== $status) {
                 $order->update(['status' => $status]);

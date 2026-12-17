@@ -1,0 +1,227 @@
+:host { display: block; }
+
+
+.ops-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 13px;
+  text-align: left;
+}
+
+button.metric:hover {
+  border-color: var(--ui-dark-control, #b5ceaf);
+  box-shadow: 0 5px 20px #395f4310;
+}
+
+.metric-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+
+.metric-heading > i {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #e6a04a;
+}
+
+.metric-heading svg {
+  margin-left: auto;
+  width: 17px;
+  height: 17px;
+  color: var(--ops-muted);
+}
+
+.metric.preparing .metric-heading i {
+  background: #4c9cc4;
+}
+
+.metric.ready .metric-heading i {
+  background: #67a96e;
+}
+
+.metric > strong {
+  color: var(--ui-ink);
+  font-size: 37px;
+  line-height: 1;
+  letter-spacing: -1.8px;
+  font-weight: var(--ui-weight-heading);
+}
+
+.metric > small {
+  color: var(--ops-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.nav-compact-label,
+.metric-short {
+  display: none;
+}
+@media (max-width: 1200px) {
+  .ops-stats {
+    gap: var(--ui-space-3);
+  }
+}
+@media (max-width: 1200px) {
+  .metric {
+    padding: 18px var(--ui-space-4);
+  }
+}
+@media (max-width: 1200px) {
+  .metric-heading svg {
+    display: none;
+  }
+}
+@media (max-width: 1050px) {
+  .ops-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1050px) {
+  .metric {
+    min-height: 130px;
+  }
+}
+@media (max-width: 720px) {
+  .ops-stats.kitchen-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric {
+    min-height: 96px;
+    padding: var(--ui-space-3) 10px;
+    border-top: 3px solid #b67820;
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric.preparing {
+    border-top-color: #337f9e;
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric.ready {
+    border-top-color: #39794a;
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric.today,
+  .kitchen-summary .metric-label,
+  .kitchen-summary .metric-heading > i {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric-short {
+    display: inline;
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric-heading {
+    font-size: var(--ui-text-xs);
+  }
+}
+@media (max-width: 720px) {
+  .kitchen-summary .metric > strong {
+    font-size: 28px;
+  }
+}
+@media (max-width: 720px) {
+  .ops-stats {
+    margin-bottom: 22px;
+  }
+}
+@media (max-width: 720px) {
+  .metric {
+    gap: 10px;
+  }
+}
+@media (max-width: 720px) {
+  .metric-heading {
+    font-size: var(--ui-text-sm);
+    line-height: 1.4;
+  }
+}
+@media (max-width: 720px) {
+  .metric > strong {
+    font-size: 32px;
+  }
+}
+@media (max-width: 720px) {
+  .metric > small {
+    display: none;
+  }
+}
+.ops-stats {
+  gap: var(--ui-space-4);
+  margin-bottom: var(--ui-space-7);
+}
+.metric {
+  position: relative;
+  overflow: hidden;
+  padding: 22px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  border-radius: 16px;
+  min-height: 143px;
+  box-shadow: var(--ui-panel-shadow);
+}
+.metric strong {
+  color: var(--ui-dark-ink, #183c45);
+  font-size: 35px;
+  line-height: 1.2;
+  font-weight: var(--ui-weight-bold);
+  letter-spacing: -0.055em;
+}
+.metric-heading {
+  font-size: var(--ui-text-support);
+  color: var(--ui-dark-muted, #526d79);
+}
+.metric small {
+  color: var(--ui-dark-muted, #758994);
+  font-size: var(--ui-text-sm);
+}
+.metric.today {
+  background: var(--ui-dark-subtle, #eaf4ee);
+  border-color: var(--ui-dark-line, #d2e6d9);
+}
+.metric.today :is(strong, .metric-heading, svg) {
+  color: var(--ui-dark-ink, #183c45);
+}
+.metric.today small {
+  color: var(--ui-dark-muted, #385e4f);
+}
+@media (max-width: 720px) {
+  .ops-stats {
+    gap: 10px;
+  }
+}
+@media (max-width: 720px) {
+  .metric {
+    padding: var(--ui-space-4);
+    min-height: 118px;
+  }
+}
+@media (max-width: 720px) {
+  .metric strong {
+    font-size: 30px;
+  }
+}
+@media (max-width: 720px) {
+  .metric small {
+    font-size: var(--ui-text-sm);
+  }
+}
+
+svg { fill: none; stroke: currentColor; stroke-width: 1.7; }
+button { font: inherit; cursor: pointer; }
+.kitchen-tools { margin-bottom: var(--ui-space-5); }

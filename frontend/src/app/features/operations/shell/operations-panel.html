@@ -1,0 +1,187 @@
+<app-operations-theme>
+@if (session.loading()) {
+  <main class="ops-loading">
+    <img src="/brand/logo-full.png" alt="La Estación 365" /><span class="loader"></span>
+    <p role="status">Cargando…</p>
+  </main>
+} @else if (!session.user()) {
+  <app-operations-access
+    [initialized]="session.initialized()"
+    [busy]="session.busy()"
+    [error]="session.error()"
+    (credentialsSubmitted)="signIn($event)"
+    (retry)="initialize()"
+  />
+} @else {
+  <ng-template #workspaceNavigation>
+      <nav aria-label="Gestión del restaurante">
+        @for (group of navigation.visibleNav(); track group.label) {
+          <div class="nav-group" [class.grouped]="group.pages.length > 1"
+            [class.collapsed]="group.pages.length > 1 && !navigation.expandedGroups().includes(group.label)">
+            @if (group.pages.length > 1) {
+              <button class="nav-group-toggle nav-root-item" type="button"
+                [class.current-group]="navigation.activeGroup() === group.label"
+                [attr.aria-expanded]="navigation.expandedGroups().includes(group.label)"
+                (click)="navigation.toggleNavGroup(group.label)">
+                <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="group.icon" /></svg>
+                <span>{{ group.label }}</span>
+                <svg class="group-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>
+            }
+            <div class="nav-group-links">
+              @for (entry of group.entries; track entry.id) {
+                <a
+                  [href]="navigation.viewUrl(entry.id)"
+                  (click)="navigate($event, entry.id)"
+                  [class.nav-root-item]="group.pages.length === 1"
+                  [class.active]="navigation.isNavPageActive(entry.id)"
+                  [attr.aria-label]="entry.label"
+                  [attr.title]="entry.label"
+                  [attr.aria-current]="navigation.isNavPageActive(entry.id) ? 'page' : null"
+                >
+                  @if (group.pages.length === 1) {
+                    <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="group.icon" /></svg>
+                  }
+                  <span class="nav-label">{{ entry.label }}</span>
+                </a>
+              }
+            </div>
+          </div>
+        }
+      </nav>
+  </ng-template>
+  <div class="ops-layout" [class.sidebar-hidden]="sidebarHidden()">
+    <aside id="operations-sidebar" class="ops-sidebar desktop-navigation" [hidden]="sidebarHidden()">
+      <a href="/" class="sidebar-logo"><img src="/brand/logo-full.png" alt="La Estación 365" /></a>
+      <ng-container [ngTemplateOutlet]="workspaceNavigation" />
+      <div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener">Abrir carta digital <span aria-hidden="true">↗</span></a></div>
+    </aside>
+    <dialog class="ops-sidebar mobile-navigation" #navigationDialog aria-labelledby="navigation-title">
+      <div class="mobile-navigation-header">
+        <h2 id="navigation-title">La Estación 365</h2>
+        <button type="button" class="mobile-navigation-close" (click)="closeNavigation()" aria-label="Cerrar menú"></button>
+      </div>
+      <ng-container [ngTemplateOutlet]="workspaceNavigation" />
+      <div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener">Abrir carta digital <span aria-hidden="true">↗</span></a></div>
+    </dialog>
+
+    <div class="ops-workspace">
+      <header class="ops-topbar">
+        <div class="workspace-location">
+          <button class="icon-button navigation-trigger" type="button" aria-haspopup="dialog" aria-label="Abrir menú" (click)="openNavigation()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
+          @let sidebarAction = sidebarHidden() ? 'Mostrar barra lateral' : 'Ocultar barra lateral';
+          <button class="desktop-navigation-toggle" type="button" aria-controls="operations-sidebar"
+            [attr.aria-label]="sidebarAction" [attr.data-tooltip]="sidebarAction"
+            [attr.aria-expanded]="!sidebarHidden()" (click)="sidebarHidden.set(!sidebarHidden())">
+            <span class="sidebar-toggle-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="topbar-account">
+          <span class="staff-avatar">{{ session.user()?.name?.charAt(0) }}</span>
+          <div>
+            <strong>{{ session.user()?.name }}</strong
+            ><small>{{ permissions.currentRole() }}</small>
+          </div>
+          <button
+            class="icon-button"
+            type="button"
+            (click)="signOut()"
+            [disabled]="session.busy()"
+            aria-label="Cerrar sesión"
+            title="Cerrar sesión"
+          >
+            <svg viewBox="0 0 24 24"><path d="M9 3H4v18h5M13 8l5 4-5 4M8 12h12" /></svg>
+          </button>
+        </div>
+      </header>
+      <main class="ops-main">
+        <header class="ops-heading">
+          <h1>{{ navigation.pageTitle() }}</h1>
+          @if (navigation.page() === 'salon' || navigation.page() === 'kitchen') {
+            <span class="connection" [class.offline]="!feed.online()">
+              <i aria-hidden="true"></i>{{ feed.online() ? 'En vivo' : 'Sin conexión' }}
+            </span>
+          }
+        </header>
+
+        @if (session.error()) {
+          <div class="ops-alert error" role="alert">
+            <span>{{ session.error() }}</span
+            ><button type="button" (click)="session.error.set(''); feed.refresh()">Reintentar</button>
+          </div>
+        }
+        @if (actions.error()) { <div class="ops-alert error" role="alert"><span>{{ actions.error() }}</span><button type="button" (click)="actions.error.set('')">Cerrar</button></div> }
+        @if (feed.connectionError()) {
+          <div class="ops-alert error" role="alert">
+            <span>{{ feed.connectionError() }}</span>
+            <button type="button" (click)="feed.refresh()">Reconectar</button>
+          </div>
+        }
+        @if (notices.notice()) {
+          <div class="ops-alert success" role="status">
+            <span>{{ notices.notice() }}</span
+            ><button type="button" (click)="notices.dismiss()" aria-label="Cerrar aviso">×</button>
+          </div>
+        }
+
+        @if (navigation.view() === 'salon') {
+          <app-operations-salon [orders]="feed.orders()" [online]="feed.online()"
+            (newOrder)="actions.openEditor('new', $event.label, $event.id, 'table')"
+            (orderDetails)="actions.openDetails($event)"
+            (editOrder)="actions.openEditor($event)"
+          />
+        }
+
+        @if (navigation.view() === 'kitchen') { <app-operations-kitchen-page /> }
+
+        @if (navigation.view() === 'history') { <app-operations-history (detailsRequested)="actions.openDetails($event)" /> }
+
+        @if (navigation.view() === 'users' && permissions.isAdmin()) { <app-operations-team /> }
+
+        @if (navigation.view() === 'catalog' && permissions.isAdmin()) {
+          <app-admin-panel [embedded]="true" />
+        }
+        @if (navigation.view() === 'reports' && permissions.isAdmin()) {
+          <app-operations-workflow-reports [page]="navigation.page()" />
+        }
+        @if (navigation.view() === 'analytics') {
+          <app-operations-sales-reports [page]="navigation.page()" />
+        }
+        @if (navigation.view() === 'categories' || navigation.view() === 'modifiers') {
+          <app-operations-menu-settings [page]="navigation.page()" />
+        }
+        @if (navigation.view() === 'cash') {
+          <app-operations-cash [page]="navigation.page()" (changed)="feed.refresh()" (closedShift)="selectView('cash-history')" />
+        }
+        @if (navigation.view() === 'inventory') {
+          @if (navigation.page() === 'inventory-incidents') { <app-inventory-incidents /> }
+          @else { <app-operations-inventory [page]="navigation.page()" (pageRequested)="navigate($event.event, $event.id)" /> }
+        }
+        @if (navigation.view() === 'dashboard') {
+          <app-operations-dashboard (navigateTo)="selectView($event)" />
+        }
+        @if (navigation.view() === 'preferences') {
+          <div class="workflows">
+            <app-operations-appearance-settings />
+            @if (permissions.canConfigureSound()) { <app-operations-sound-settings /> }
+          </div>
+        }
+        @if (navigation.view() === 'operation-settings' && permissions.isAdmin()) {
+          <app-operations-settings>
+            <app-operations-salon [orders]="feed.orders()" [online]="feed.online()" [settingsMode]="true" [canConfigure]="true"
+              (layoutSaved)="salonLayoutSaved()" />
+          </app-operations-settings>
+        }
+        @if (navigation.view() === 'payment-settings' && permissions.isAdmin()) {
+          <app-operations-settings mode="payments" />
+        }
+        <app-operations-order-dialogs />
+      </main>
+    </div>
+  </div>
+
+}
+@if (removalConfirmation.pending()) { <app-removal-confirmation /> }
+</app-operations-theme>

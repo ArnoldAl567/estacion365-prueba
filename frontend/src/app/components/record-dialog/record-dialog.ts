@@ -7,7 +7,7 @@ let nextDialogId = 0;
   template: `
     <dialog #dialog class="record-dialog" [attr.aria-labelledby]="titleId" (cancel)="cancel($event)">
       <header>
-        <div class="dialog-title"><span class="dialog-eyebrow">LA ESTACIÓN 365 · GESTIÓN</span><h2 [id]="titleId" #heading tabindex="-1">{{ title() }}</h2></div>
+        <h2 [id]="titleId" #heading tabindex="-1">{{ title() }}</h2>
         <button type="button" [disabled]="busy()" (click)="closed.emit()" [attr.aria-label]="'Cerrar ' + title()"><span>Cerrar</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>
       </header>
       <div class="record-dialog-body" [attr.aria-busy]="busy()"><ng-content /></div>

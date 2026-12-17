@@ -1,0 +1,126 @@
+<section class="dashboard" [attr.aria-busy]="loading()" aria-label="Resumen operativo">
+  @if (error()) {
+    <div class="workflow-error" role="alert">{{ error() }} @if (data()) { Se muestran los últimos datos recibidos. }
+      <button type="button" [disabled]="loading()" (click)="load()">Reintentar</button>
+    </div>
+  }
+  @if (!data() && loading()) { <p role="status" class="dashboard-empty">Cargando el resumen…</p> }
+  @if (data(); as summary) {
+    <section class="priority-center" aria-labelledby="dashboard-alerts-title" [class.has-urgent]="alerts()[0]?.level === 'urgent'">
+      <div class="priority-heading">
+        <span class="priority-symbol" aria-hidden="true">!</span>
+        <h2 id="dashboard-alerts-title">Alertas de la operación</h2>
+        @if (alerts().length) { <span class="alert-count">{{ alerts().length }} por atender</span> }
+      </div>
+      @if (alerts().length) {
+        <div class="priority-grid">
+          @for (alert of alerts(); track alert.title) {
+            <article class="priority-alert" [class]="'priority-alert ' + alert.level">
+              <span class="severity">{{ alert.level === 'urgent' ? 'Urgente' : alert.level === 'warning' ? 'Revisar' : 'Para atender' }}</span>
+              <h3>{{ alert.title }}</h3><p>{{ alert.text }}</p>
+              <button type="button" (click)="navigateTo.emit(alert.page)">{{ alert.action }} <span aria-hidden="true">↗</span></button>
+            </article>
+          }
+        </div>
+      } @else { <p class="priority-clear">Sin alertas pendientes.</p> }
+    </section>
+    <div class="dashboard-meta"><span>Actualizado · {{ summary.generatedAt | operationTimestamp }}</span></div>
+    <div class="dashboard-stats">
+      @if (summary.money; as money) {
+        <button type="button" class="dashboard-stat accent" (click)="navigateTo.emit('cash-payments')"><span>Cobrado hoy</span><strong>{{ money.collectedCents / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</strong></button>
+        <button type="button" class="dashboard-stat amber" (click)="navigateTo.emit('cash-orders')"><span>Pendiente de cobro</span><strong>{{ money.unpaidCents / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</strong><small>{{ money.unpaidOrders }} pedidos</small></button>
+      }
+      @if (summary.attention; as attention) {
+        <button type="button" class="dashboard-stat blue" (click)="navigateTo.emit('kitchen')"><span>Pedidos de hoy</span><strong>{{ attention.todayOrders }}</strong></button>
+      }
+      @if (summary.tables; as tables) {
+        <button type="button" class="dashboard-stat violet" (click)="navigateTo.emit('salon')"><span>Mesas del salón</span><strong>{{ tables.occupied }} <small>ocupadas</small></strong><small>{{ tables.available }} disponibles</small></button>
+      }
+      @if (summary.inventory; as inventory) {
+        <button type="button" class="dashboard-stat teal" (click)="navigateTo.emit('inventory')"><span>Insumos por reponer</span><strong>{{ inventory.lowCount }}</strong></button>
+      }
+    </div>
+
+    <div class="dashboard-board" [class.single-stack]="!summary.attention && !summary.money && !summary.topDishes">
+      <div class="dashboard-stack">
+        <ng-container [ngTemplateOutlet]="collectionsCard" />
+        <ng-container [ngTemplateOutlet]="attentionCard" />
+        <ng-container [ngTemplateOutlet]="inventoryCard" />
+      </div>
+      <div class="dashboard-stack">
+        <ng-container [ngTemplateOutlet]="distributionCard" />
+        <ng-container [ngTemplateOutlet]="cashCard" />
+        <ng-container [ngTemplateOutlet]="rankingCard" />
+      </div>
+    </div>
+
+    <ng-template #collectionsCard>
+      @if (summary.dailyCollections) {
+        <section class="workflow-card collections-chart"><h2 class="dashboard-title">Cobros de los últimos 7 días</h2>
+          <strong class="chart-grand-total">{{ weekCollected() / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</strong>
+          @if (weekCollected()) {
+            <ol class="collection-bars" aria-label="Cobros diarios de los últimos siete días">
+              @for (day of collectionBars(); track day.day) {
+                <li [attr.aria-label]="day.day + ': S/ ' + (day.amountCents / 100).toFixed(2)"><span class="bar-value">{{ day.amountCents / 100 | currency:'PEN':'symbol-narrow':'1.0-2':'es-PE' }}</span><div class="bar-track"><span [style.height.%]="day.percent" [class.current-day]="day.day === summary.day"></span></div><span class="bar-day">{{ day.label }}</span></li>
+              }
+            </ol>
+          } @else { <p class="dashboard-empty">Aún no hay cobros en los últimos siete días.</p> }
+        </section>
+      }
+    </ng-template>
+
+    <ng-template #distributionCard>
+      @if (summary.attention; as attention) {
+        <section class="workflow-card order-chart"><h2 class="dashboard-title">Distribución de pedidos</h2>
+          @if (orderTotal()) {
+            <div class="donut-layout"><div class="order-donut" [style.background]="orderChart()" role="img" [attr.aria-label]="attention.pending + ' pendientes, ' + attention.preparing + ' preparando, ' + attention.ready + ' listos'"><div><strong>{{ orderTotal() }}</strong><span>en curso</span></div></div>
+              <ul class="chart-legend"><li><i class="pending-dot"></i><span>Pendientes</span><strong>{{ attention.pending }}</strong></li><li><i class="preparing-dot"></i><span>Preparando</span><strong>{{ attention.preparing }}</strong></li><li><i class="ready-dot"></i><span>Listos</span><strong>{{ attention.ready }}</strong></li></ul>
+            </div>
+          } @else { <p class="dashboard-empty">Sin pedidos activos.</p> }
+        </section>
+      }
+    </ng-template>
+
+    <ng-template #attentionCard>
+      @if (summary.attention; as attention) {
+        <section class="workflow-card"><h2 class="dashboard-title">Pedidos en curso</h2>
+          <div class="dashboard-states">
+            <button type="button" class="pending" (click)="navigateTo.emit('kitchen')"><span>Pendientes</span><strong>{{ attention.pending }}</strong></button>
+            <button type="button" class="preparing" (click)="navigateTo.emit('kitchen')"><span>Preparando</span><strong>{{ attention.preparing }}</strong></button>
+            <button type="button" class="ready" (click)="navigateTo.emit('kitchen')"><span>Listos para entregar</span><strong>{{ attention.ready }}</strong></button>
+          </div>
+        </section>
+      }
+    </ng-template>
+
+    <ng-template #cashCard>
+      @if (summary.money) {
+        <section class="workflow-card"><h2 class="dashboard-title">Turno actual</h2>
+          @if (summary.cash; as cash) {
+            <h3>{{ cash.name }}</h3><p>Apertura · {{ cash.openedAt | operationTimestamp }}</p>
+            <dl class="dashboard-cash"><div><dt>Fondo inicial</dt><dd>{{ cash.openingCents / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</dd></div><div><dt>Cobrado en este turno</dt><dd>{{ cash.collectedCents / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</dd></div></dl>
+            <ul class="dashboard-list">@for (payment of cash.payments; track $index) { <li><span>{{ payment.method_name }}</span><strong>{{ payment.amount_cents / 100 | currency:'PEN':'symbol-narrow':'1.2-2':'es-PE' }}</strong></li> } @empty { <li>El turno aún no tiene cobros.</li> }</ul>
+          } @else { <p class="dashboard-empty">No hay un turno abierto.</p> }
+        </section>
+      }
+    </ng-template>
+
+    <ng-template #inventoryCard>
+      @if (summary.inventory; as inventory) {
+        <section class="workflow-card"><h2 class="dashboard-title">Prioridad de reposición</h2>
+          <ul class="dashboard-list">@for (item of inventory.lowItems; track item.name) { <li><span><strong>{{ item.name }}</strong><small>Mínimo: {{ item.minimum_milli / 1000 }} {{ item.symbol }}</small></span><strong>{{ item.stock_milli / 1000 }} {{ item.symbol }}</strong></li> } @empty { <li>Todos los insumos están por encima de su mínimo.</li> }</ul>
+        </section>
+      }
+    </ng-template>
+
+    <ng-template #rankingCard>
+      @if (summary.topDishes; as top) {
+        <section class="workflow-card"><h2 class="dashboard-title">Platos más vendidos</h2>
+          <div class="dashboard-range" role="group" aria-label="Período de platos más vendidos"><button type="button" [disabled]="loading()" [attr.aria-pressed]="range() === 'today'" (click)="changeRange('today')">Hoy</button><button type="button" [disabled]="loading()" [attr.aria-pressed]="range() === 'week'" (click)="changeRange('week')">Últimos 7 días</button></div>
+          <ol class="dashboard-list ranking">@for (dish of top.items; track $index) { <li><span class="ranking-index">{{ $index + 1 }}</span><span class="dish-series">{{ dish.name }}<span class="dish-bar" aria-hidden="true"><span [style.width.%]="dish.quantity / dishMax() * 100"></span></span></span><strong>{{ dish.quantity }} <small>unid.</small></strong></li> } @empty { <li class="dashboard-empty">Aún no hay platos cobrados en este período.</li> }</ol>
+        </section>
+      }
+    </ng-template>
+
+  }
+</section>

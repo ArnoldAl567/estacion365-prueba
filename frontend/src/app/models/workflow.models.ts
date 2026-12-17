@@ -28,13 +28,14 @@ export interface CashView {
   hasMoreOrders: boolean;
   methods: PaymentMethod[];
   history: CashShift[];
+  historyPagination?: { page: number; total: number };
 }
 
 export interface InventoryUnit { id: number; name: string; symbol: string }
 export interface PurchaseDetail {
   id: number; supplier: string; reference: string | null; created_at: string; total_cents: number;
   cancelled_at?: string | null; cancellation_reason?: string | null; cancelled_by_name?: string | null;
-  lines: { id: number; name: string; symbol: string; quantity_milli: number; cost_cents: number }[];
+  lines: { id: number; name: string; symbol: string; quantity_milli: number | null; cost_cents: number }[];
 }
 export interface BatchDetail {
   id: number; name: string; portions: number; remaining: number; cost_cents: number; created_at: string;
@@ -53,11 +54,14 @@ export interface InventoryRecipe {
 }
 export interface Page<T> { data: T[]; current_page: number; next_page_url: string | null }
 export interface InventoryView {
+  productionDay?: string;
+  dailyPlans?: { id: number; name: string; produced_batches: number; produced_portions: number; reserved: number; consumed: number; available: number }[];
+  purchasePagination?: { page: number; total: number };
   categories?: {id: number; name: string; item_count: number}[];
   units: InventoryUnit[];
   items: InventoryItem[];
   suppliers: Supplier[];
-  products: { item_key: string; name: string; kind: string }[];
+  products: { item_key: string; name: string; kind: string; category_id?: string | null; active?: boolean }[];
   recipes: InventoryRecipe[];
   purchases: { id: number; supplier: string; total_cents: number; reference: string | null; created_at: string; cancelled_at?: string | null }[];
   batches: Page<{ id: number; name: string; portions: number; remaining: number; cost_cents: number; created_at: string }>;
@@ -67,6 +71,7 @@ export interface InventoryView {
 
 export interface ProductionCenter { code: string; name: string; printer: string | null; active: boolean }
 export interface OperationsSettings {
+  kitchenTiming?: import('../features/operations/kitchen/kitchen-timing.models').KitchenTiming;
   centers: ProductionCenter[];
   routes: { category: string; center: string }[];
   categories: string[];

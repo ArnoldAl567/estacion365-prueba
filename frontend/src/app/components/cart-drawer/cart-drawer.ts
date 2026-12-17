@@ -5,6 +5,7 @@ import { BUSINESS_CONFIG } from '../../config/business.config';
 import { CustomerDetails } from '../../models/menu.models';
 import { CartService } from '../../services/cart.service';
 import { isBusinessOpen } from '../../services/business-hours';
+import { phoneDigits } from '../../services/phone-number';
 import { LocalOperationsApi, OperationsError } from '../../services/local-operations-api.service';
 import { isActiveOrderStatus, ORDER_STATUSES } from '../../models/operations.models';
 
@@ -96,8 +97,7 @@ export class CartDrawer implements OnChanges, OnDestroy {
     return this.submitted() && !/^\d{9}$/.test(this.customer.phone);
   }
   setPhone(value: string, input: HTMLInputElement): void {
-    const pastedDigits = value.replace(/\D/g, '');
-    const digits = (pastedDigits.length > 9 && pastedDigits.startsWith('51') ? pastedDigits.slice(2) : pastedDigits).slice(0, 9);
+    const digits = phoneDigits(value);
     this.customer.phone = digits;
     input.value = digits;
     this.clearError();

@@ -1,0 +1,115 @@
+@if (error() && !staffForm()) { <p class="workflow-error" role="alert">{{ error() }}</p> }
+<div class="team-layout">
+            <section class="ops-card">
+              <div class="card-title">
+                <div>
+                  <h2>Usuarios del sistema</h2>
+                </div>
+                <button class="ops-primary" type="button" (click)="editUser()">
+                  + Agregar usuario
+                </button>
+              </div>
+              <div class="staff-list">
+                @for (user of userPager.rows(); track user.id) {
+                  <article class="staff-row" [class.inactive]="!user.active">
+                    <span class="staff-avatar large" [class.kitchen]="user.role === 'kitchen'">{{
+                      user.name.charAt(0)
+                    }}</span>
+                    <div class="staff-name">
+                      <h3>
+                        {{ user.name }}
+                        @if (user.id === api.user()?.id) {
+                          <small>Tú</small>
+                        }
+                      </h3>
+                      <span>{{ user.username }}</span>
+                    </div>
+                    <span [class]="'role-badge ' + user.role">{{
+                      roleLabels[user.role]
+                    }}</span
+                    ><span class="staff-active"
+                      ><i [class.disabled]="!user.active"></i
+                      >{{ user.active ? 'Activo' : 'Inactivo' }}</span
+                    >
+                    <div class="staff-actions">
+                      <button type="button" (click)="editUser(user)">Editar</button
+                      ><button
+                        type="button"
+                        [disabled]="busy() || user.id === api.user()?.id"
+                        (click)="toggleUser(user)"
+                      >
+                        {{ user.active ? 'Desactivar' : 'Activar' }}
+                      </button>
+                    </div>
+                  </article>
+                }
+              </div>
+              <app-list-pagination [page]="userPager.page()" [total]="userPager.total()" [busy]="busy()" (pageChange)="userPager.go($event)" />
+              <div class="permission-summary">
+                <h3>Permisos por función</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Función</th>
+                      <th>Acceso</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (access of roleAccess; track access[0]) {
+                      <tr><td>{{ access[0] }}</td><td>{{ access[1] }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            @if (staffForm(); as form) {
+              <app-record-dialog [title]="form.id ? 'Editar acceso' : 'Nuevo usuario'" [busy]="busy()" (closed)="staffForm.set(null)">
+              <section class="ops-card staff-editor">
+                @if (error()) { <p class="workflow-error" role="alert">{{ error() }}</p> }
+
+                <form #staffEditor="ngForm" (ngSubmit)="staffEditor.valid && saveUser()">
+                  <fieldset class="record-form-fields" [disabled]="busy()">
+                  <label for="staff-name">Nombre</label
+                  ><input
+                    id="staff-name"
+                    name="name"
+                    required
+                    minlength="2"
+                    maxlength="120"
+                    [(ngModel)]="form.name"
+                  /><label for="staff-username">Usuario</label
+                  ><input
+                    id="staff-username"
+                    name="username"
+                    required
+                    minlength="3"
+                    maxlength="40"
+                    pattern="[A-Za-z0-9_-]+"
+                    [disabled]="!!form.id"
+                    [(ngModel)]="form.username"
+                  /><label for="staff-role">Función</label
+                  ><select id="staff-role" name="role" [(ngModel)]="form.role">
+                    @for (role of roles; track role[0]) { <option [value]="role[0]">{{ role[1] }}</option> }
+                  </select
+                  ><label for="staff-password">{{
+                    form.id ? 'Nueva contraseña (opcional)' : 'Contraseña'
+                  }}</label
+                  ><input
+                    id="staff-password"
+                    name="password"
+                    type="password"
+                    [required]="!form.id"
+                    minlength="10"
+                    maxlength="128"
+                    autocomplete="new-password"
+                    [(ngModel)]="form.password"
+                    placeholder="Mínimo 10 caracteres"
+                  /><button class="ops-primary" type="submit" [disabled]="busy() || staffEditor.invalid">
+                    {{ busy() ? 'Guardando…' : 'Guardar acceso' }} →
+                  </button>
+                  </fieldset>
+                </form>
+              </section>
+              </app-record-dialog>
+            }
+          </div>

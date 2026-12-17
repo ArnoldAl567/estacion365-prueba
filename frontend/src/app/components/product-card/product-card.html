@@ -11,6 +11,11 @@
       @if (quantity() > 0) { <span class="in-cart">{{ statusLabel() }}</span> }
     </div>
     <h3>{{ product().name }}</h3>
+    @if (availablePortions(); as portions) {
+      <p class="portion-stock">{{ portions }} {{ portions === 1 ? 'porción disponible' : 'porciones disponibles' }}</p>
+    } @else if (availablePortions() === 0) {
+      <p class="portion-stock sold-out">Agotado hoy</p>
+    }
     @if (product().description) { <p>{{ product().description }}</p> }
     <div class="product-footer">
       @if (product().price !== null) { <strong class="price">{{ priceLabel() ?? (product().price | currency:'PEN':'symbol-narrow':'1.0-2':'es-PE') }}</strong> }

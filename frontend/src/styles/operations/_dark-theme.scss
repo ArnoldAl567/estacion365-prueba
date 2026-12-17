@@ -1,0 +1,59 @@
+app-operations-panel.dark-theme {
+  color-scheme: dark;
+
+  --ui-canvas: #111c25;
+  --ui-surface: #1b2934;
+  --ui-ink: #edf4f7;
+  --ui-muted: #b2c3ce;
+  --ui-line: #344754;
+  --ui-control: #5a7180;
+  --ui-accent: #197557;
+  --ui-accent-hover: #126447;
+  --ui-accent-ink: #a0e3ba;
+  --ui-accent-soft: #223e35;
+  --ui-navy: #0d252f;
+  --ui-focus: #84cce7;
+  --ui-danger: #a1374a;
+  --ui-danger-ink: #ffb3bb;
+  --ui-danger-soft: #472730;
+  --ui-warning: #f6cf91;
+  --ui-warning-soft: #413325;
+  --ui-panel-shadow: 0 5px 20px #0003;
+
+  // Local color roles use these overrides with their existing light color as a fallback.
+  --ui-dark-surface: var(--ui-surface);
+  --ui-dark-subtle: #22323e;
+  --ui-dark-hover: #293e4b;
+  --ui-dark-ink: var(--ui-ink);
+  --ui-dark-muted: var(--ui-muted);
+  --ui-dark-line: var(--ui-line);
+  --ui-dark-control: var(--ui-control);
+  --ui-dark-focus: var(--ui-focus);
+  --ui-dark-green: var(--ui-accent-ink);
+  --ui-dark-green-soft: var(--ui-accent-soft);
+  --ui-dark-green-border: #4e7e68;
+  --ui-dark-red: var(--ui-danger-ink);
+  --ui-dark-red-soft: var(--ui-danger-soft);
+  --ui-dark-red-border: #995768;
+  --ui-dark-orange-soft: #472e24;
+  --ui-dark-amber: var(--ui-warning);
+  --ui-dark-amber-soft: var(--ui-warning-soft);
+  --ui-dark-amber-border: #8a704b;
+  --ui-dark-blue: #a9dcf5;
+  --ui-dark-blue-soft: #223b50;
+  --ui-dark-blue-border: #496f8a;
+  --ui-dark-violet: #d9c3fa;
+  --ui-dark-violet-soft: #362c4b;
+  --ui-dark-violet-border: #77649b;
+}
+
+// Match the browser gutter and overscroll behind the staff panel.
+html:has(app-operations-panel.dark-theme),
+body:has(app-operations-panel.dark-theme) {
+  background: #111c25;
+  color-scheme: dark;
+}
+
+app-operations-panel.dark-theme :focus-visible {
+  outline-color: var(--ui-focus);
+}

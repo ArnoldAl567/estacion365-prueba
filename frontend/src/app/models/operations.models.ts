@@ -52,6 +52,9 @@ export interface StaffOrder extends OrderReceipt {
 }
 
 export interface ProductionTicket {
+  preparationMinutes?: number | null;
+  startedAt?: string | null;
+  readyAt?: string | null;
   center: string;
   name: string;
   printer: string | null;
@@ -98,10 +101,13 @@ export function staffOrderPayment(order: StaffOrder): string {
   return order.payment === 'yape' ? 'Yape' : order.payment === 'cash' ? 'Efectivo' : 'Por definir';
 }
 export interface OrderFeed {
+  serverNow?: string;
+  kitchenTiming?: import('../features/operations/kitchen/kitchen-timing.models').KitchenTiming;
   orders: StaffOrder[];
   summary: { todayCount: number; todayTotalCents: number };
 }
 export interface OrderHistory {
+  tables?: string[];
   orders: StaffOrder[];
   pagination: { page: number; lastPage: number; total: number };
 }

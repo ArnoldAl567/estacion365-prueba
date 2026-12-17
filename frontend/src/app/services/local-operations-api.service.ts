@@ -1,8 +1,8 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { CatalogItem, DailyPrices } from '../models/catalog.models';
-import { CartItem, CustomerDetails } from '../models/menu.models';
 import { OperationsSettings } from '../models/workflow.models';
 import { CatalogCategoryLabels } from './catalog-category-labels.service';
+import { CartItem, CustomerDetails } from '../models/menu.models';
 import { optimizeCatalogPhoto } from './catalog-image';
 import {
   DishDemandReport,
@@ -126,10 +126,10 @@ export class LocalOperationsApi {
   feed(): Promise<OrderFeed> {
     return this.request('/orders?scope=active');
   }
-  history(date: string, search: string, page: number): Promise<OrderHistory> {
-    return this.request(
-      '/orders?' + new URLSearchParams({ scope: 'history', date, search, page: String(page) }),
-    );
+  history(date: string, search: string, page: number, filters: { from?: string; to?: string; status?: string; method?: string; table?: string } = {}): Promise<OrderHistory> {
+    const query = new URLSearchParams({ scope: 'history', date, search, page: String(page) });
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    return this.request('/orders?' + query);
   }
   dishDemand(range?: { from: string; to: string }): Promise<DishDemandReport> {
     const query = range ? '?' + new URLSearchParams(range) : '';
@@ -156,6 +156,10 @@ export class LocalOperationsApi {
 
   orderModifiers(): Promise<{ modifiers: OrderModifier[] }> {
     return this.request('/order-modifiers');
+  }
+
+  staffAvailability(): Promise<{ available: Record<string, number> }> {
+    return this.request('/staff-orders/availability');
   }
 
   salonLayout(): Promise<SalonLayout> {
@@ -245,6 +249,9 @@ export class LocalOperationsApi {
   }
 
   private applySession(response: SessionResponse): void {
+    if (typeof response?.initialized !== 'boolean' || typeof response.csrfToken !== 'string' || !response.csrfToken) {
+      throw new OperationsError('El servidor de gestión no devolvió una sesión válida. Revisa la conexión e inténtalo de nuevo.', 502);
+    }
     this.csrfToken = response.csrfToken;
     this.user.set(response.user);
     this.initialized.set(response.initialized);
@@ -297,11 +304,7 @@ export class LocalOperationsApi {
         await this.bootstrap();
         return this.request(path, method, body, false);
       }
-      if (response.status === 204) return undefined as T;
-      if (!(response.headers.get('Content-Type') ?? '').includes('application/json')) {
-        throw new OperationsError('El servidor de pedidos no respondió. Inténtalo de nuevo en un momento.', response.status);
-      }
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         if (response.status === 401) this.user.set(null);
         const messages = data.errors ? Object.values(data.errors).flat() : [];
@@ -314,7 +317,7 @@ export class LocalOperationsApi {
     } catch (error) {
       if (error instanceof OperationsError) throw error;
       throw new OperationsError(
-        'No se pudo conectar con el servidor de pedidos. Vuelve a intentar.',
+        'No se pudo conectar con el sistema local. Comprueba que Laravel esté en ejecución y vuelve a intentar.',
         0,
       );
     } finally {

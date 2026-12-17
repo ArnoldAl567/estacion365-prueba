@@ -47,7 +47,7 @@ class CashPaymentHistoryController extends Controller
         }
         return [
             'total_cents' => (int) (clone $query)->sum('p.amount_cents'),
-            'records' => $query->orderByDesc('p.paid_at')->orderByDesc('p.id')->paginate(30, $this->columns()),
+            'records' => $query->orderByDesc('p.paid_at')->orderByDesc('p.id')->paginate(10, $this->columns()),
             // Options come from the whole history, independently of the active filters or page.
             'tables' => $this->payments()->where('o.delivery_method', 'table')->whereNotNull('o.table_label')
                 ->where('o.table_label', '!=', '')->distinct()->orderBy('o.table_label')->pluck('o.table_label'),

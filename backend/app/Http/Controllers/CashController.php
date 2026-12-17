@@ -10,15 +10,17 @@ use Illuminate\Support\Facades\DB;
 
 class CashController extends Controller
 {
-    public function show(): array
+    public function show(Request $request): array
     {
+        $request->validate(['ordersPage' => 'nullable|integer|min:1', 'historyPage' => 'nullable|integer|min:1']);
+        $history = DB::table('cash_shifts')->whereNotNull('closed_at')->latest('id')->paginate(10, ['*'], 'historyPage');
         $shift = $this->openShift();
         $orders = Order::where('cash_eligible', true)->where('status', '!=', 'cancelled')
             ->where(fn ($query) => $query->whereIn('status', ['pending', 'preparing', 'ready'])
                 ->orWhere(fn ($query) => $query->where('delivery_method', 'table')->whereNull('table_closed_at'))
                 ->orWhere(fn ($query) => $query->where('status', 'delivered')
                     ->whereNotExists(fn ($payments) => $payments->selectRaw('1')->from('order_payments')->whereColumn('order_id', 'orders.id'))))
-            ->latest('id')->simplePaginate(35, ['orders.*'], 'ordersPage');
+            ->latest('id')->simplePaginate(10, ['orders.*'], 'ordersPage');
         $paid = DB::table('order_payments')->whereIn('order_id', $orders->getCollection()->modelKeys())->get()->keyBy('order_id');
 
         return [
@@ -27,7 +29,8 @@ class CashController extends Controller
             'orders' => $orders->getCollection()->map(fn ($o) => [...$o->staffDetails(), 'paymentRecord' => $paid[$o->id] ?? null]),
             'ordersPage' => $orders->currentPage(), 'hasMoreOrders' => $orders->hasMorePages(),
             'methods' => DB::table('payment_methods')->where('active', true)->orderBy('name')->get(),
-            'history' => DB::table('cash_shifts')->whereNotNull('closed_at')->latest('id')->limit(20)->get(),
+            'history' => $history->getCollection(),
+            'historyPagination' => ['page' => $history->currentPage(), 'total' => $history->total()],
         ];
     }
 

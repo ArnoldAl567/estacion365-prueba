@@ -15,6 +15,152 @@ class RestaurantOperationsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_supplier_contact_accepts_only_nine_digits_on_create_and_update(): void
+    {
+        $this->actingAs($this->staff());
+        $url = '/local-api/inventory/master/suppliers';
+        foreach (['956745158letras', '98765432', '9876543210', '987 654321', '-98765432', '123456.78', 987654321] as $invalid) {
+            $this->postJson($url, ['name' => 'Proveedor validado', 'contact' => $invalid])
+                ->assertUnprocessable()->assertJsonValidationErrors('contact');
+        }
+        $id = $this->postJson($url, ['name' => 'Proveedor validado', 'contact' => '098765432'])->assertOk()->json('id');
+        $this->postJson($url, ['id' => $id, 'name' => 'Proveedor validado', 'contact' => '98765432x'])
+            ->assertUnprocessable()->assertJsonValidationErrors('contact');
+        $this->assertDatabaseHas('inventory_suppliers', ['id' => $id, 'contact' => '098765432']);
+        $this->postJson($url, ['id' => $id, 'name' => 'Proveedor validado', 'contact' => '987654321'])->assertOk();
+        $this->assertDatabaseHas('inventory_suppliers', ['id' => $id, 'contact' => '987654321']);
+        $this->postJson($url, ['name' => 'Proveedor sin contacto', 'contact' => null])->assertOk();
+    }
+
+    public function test_kitchen_time_settings_require_admin_and_feed_exposes_actual_state_timestamps(): void
+    {
+        $this->actingAs($admin = $this->staff());
+        $url = '/local-api/operations-settings/kitchen-timing';
+        $limits = \App\Services\KitchenTimings::defaults();
+        $this->getJson('/local-api/operations-settings')->assertOk()->assertJsonPath('kitchenTiming.limits.pending.minutes', 5);
+        $limits['pending']['minutes'] = 0;
+        $this->postJson($url, ['revision' => 0, 'limits' => $limits])->assertUnprocessable();
+        $limits['pending']['minutes'] = 7;
+        $this->actingAs($this->staff('kitchen'))->postJson($url, ['revision' => 0, 'limits' => $limits])->assertForbidden();
+        $this->actingAs($admin)->postJson($url, ['revision' => 0, 'limits' => $limits])->assertOk()->assertJsonPath('kitchenTiming.revision', 1);
+        $this->postJson($url, ['revision' => 0, 'limits' => $limits])->assertConflict();
+        $id = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+        $feed = '/local-api/orders?scope=active';
+        $this->getJson($feed)->assertOk()->assertJsonPath('kitchenTiming.limits.pending.minutes', 7)->assertJsonPath('orders.0.tickets.0.startedAt', null);
+        $this->advanceTicket($id, 'kitchen', 'pending')->assertOk();
+        $started = $this->getJson($feed)->assertOk()->json('orders.0.tickets.0.startedAt');
+        $this->assertNotNull($started);
+        $this->advanceTicket($id, 'kitchen', 'preparing')->assertOk();
+        $this->getJson($feed)->assertOk()->assertJsonPath('orders.0.tickets.0.startedAt', $started)->assertJsonStructure(['serverNow', 'orders' => [['tickets' => [['readyAt']]]]]);
+        $this->assertDatabaseHas('operations_audit', ['action' => 'config.tiempos_cocina']);
+    }
+
+    public function test_history_filters_combine_before_pagination_and_respect_lima_dates(): void
+    {
+        $this->actingAs($this->staff('waiter'));
+        $make = function (string $method, ?string $table, string $status, string $at) {
+            $id = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+            DB::table('orders')->where('id', $id)->update(['delivery_method' => $method, 'table_label' => $table,
+                'status' => $status, 'created_at' => $at, 'customer_name' => 'Cliente archivado']);
+            return $id;
+        };
+        for ($i = 0; $i < 13; $i++) $make('table', 'M1', 'delivered', '2026-11-07 05:00:00');
+        $make('table', 'M10', 'delivered', '2026-11-07 17:00:00');
+        $cancelled = $make('table', 'M1', 'cancelled', '2026-11-07 17:00:00');
+        $pickup = $make('pickup', null, 'delivered', '2026-11-07 17:00:00');
+        $make('table', 'M1', 'delivered', '2026-11-07 04:59:59');
+        $make('table', 'M1', 'delivered', '2026-11-08 05:00:00');
+        $url = '/local-api/orders?scope=history&from=2026-11-07&to=2026-11-07&status=delivered&method=table&table=M1&search=archivado';
+        $first = $this->getJson($url)->assertOk()->assertJsonPath('pagination.total', 13)->assertJsonCount(10, 'orders')->assertJsonFragment(['M10'])->json('orders');
+        $last = $this->getJson($url.'&page=2')->assertOk()->assertJsonPath('pagination.total', 13)->assertJsonCount(3, 'orders')->json('orders');
+        $this->assertEmpty(array_intersect(array_column($first, 'id'), array_column($last, 'id')));
+        $this->getJson('/local-api/orders?scope=history&method=table&status=cancelled')->assertOk()->assertJsonPath('orders.0.id', $cancelled)->assertJsonPath('pagination.total', 1);
+        $this->getJson('/local-api/orders?scope=history&method=pickup')->assertOk()->assertJsonPath('orders.0.id', $pickup)->assertJsonPath('pagination.total', 1);
+        $this->getJson('/local-api/orders?scope=history')->assertOk()->assertJsonPath('pagination.total', 18);
+        foreach (['from=2026-11-08&to=2026-11-07', 'status=pending', 'method=other', 'from=invalid'] as $filter) {
+            $this->getJson('/local-api/orders?scope=history&'.$filter)->assertUnprocessable();
+        }
+    }
+
+    public function test_lists_paginate_without_losing_older_orders_purchases_or_cash_shifts(): void
+    {
+        $this->actingAs($admin = $this->staff());
+        for ($i = 0; $i < 17; $i++) $this->postJson('/local-api/orders', $this->payload())->assertCreated();
+        DB::table('orders')->update(['status' => 'delivered']);
+        $first = $this->getJson('/local-api/orders?scope=history&search=Cliente')->assertOk()->assertJsonCount(10, 'orders')->assertJsonPath('pagination.total', 17)->json('orders');
+        $last = $this->getJson('/local-api/orders?scope=history&search=Cliente&page=2')->assertOk()->assertJsonCount(7, 'orders')->assertJsonPath('pagination.lastPage', 2)->json('orders');
+        $this->assertEmpty(array_intersect(array_column($first, 'id'), array_column($last, 'id')));
+        $supplier = DB::table('inventory_suppliers')->insertGetId(['name' => 'Proveedor paginado']);
+        for ($i = 0; $i < 32; $i++) DB::table('inventory_purchases')->insert([
+            'request_id' => (string) Str::uuid(), 'supplier_id' => $supplier, 'user_id' => $admin->id,
+            'total_cents' => 100, 'created_at' => now(),
+        ]);
+        $this->getJson('/local-api/inventory')->assertOk()->assertJsonCount(10, 'purchases')->assertJsonPath('purchasePagination.total', 32);
+        $this->getJson('/local-api/inventory?purchasePage=4')->assertOk()->assertJsonCount(2, 'purchases')->assertJsonPath('purchasePagination.page', 4);
+        for ($i = 0; $i < 25; $i++) DB::table('cash_shifts')->insert([
+            'name' => 'Turno '.$i, 'opened_by' => $admin->id, 'closed_by' => $admin->id,
+            'opening_cents' => 0, 'expected_cents' => 0, 'counted_cents' => 0, 'opened_at' => now()->subHour(), 'closed_at' => now(),
+        ]);
+        $this->getJson('/local-api/cash')->assertOk()->assertJsonCount(10, 'history')->assertJsonPath('historyPagination.total', 25);
+        $this->getJson('/local-api/cash?historyPage=3')->assertOk()->assertJsonCount(5, 'history')->assertJsonPath('historyPagination.page', 3);
+        $this->getJson('/local-api/inventory?purchasePage=-1')->assertUnprocessable();
+        $this->getJson('/local-api/cash?historyPage=-1')->assertUnprocessable();
+    }
+
+    public function test_dashboard_counts_occupied_tables_once_and_keeps_delivered_tables_occupied_until_closed(): void
+    {
+        $this->actingAs($this->staff());
+        $layout = ['zones' => [['id' => (string) Str::uuid(), 'name' => 'Salón A', 'tables' => [
+            ['id' => (string) Str::uuid(), 'label' => 'M1'], ['id' => (string) Str::uuid(), 'label' => 'M2'],
+        ]]]];
+        DB::table('salon_layout')->where('id', 1)->update(['zones' => json_encode($layout['zones'])]);
+        $ids = [];
+        foreach (range(1, 2) as $n) $ids[] = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+        DB::table('orders')->whereIn('id', $ids)->update(['delivery_method' => 'table', 'table_label' => 'Mesa 01', 'status' => 'delivered']);
+        $this->getJson('/local-api/dashboard')->assertOk()->assertJsonPath('tables.occupied', 1)->assertJsonPath('tables.available', 1);
+        DB::table('orders')->whereIn('id', $ids)->update(['table_closed_at' => now()]);
+        $this->getJson('/local-api/dashboard')->assertOk()->assertJsonPath('tables.occupied', 0)->assertJsonPath('tables.available', 2);
+    }
+
+    public function test_dashboard_separates_collections_from_unpaid_and_enforces_role_visibility(): void
+    {
+        $this->getJson('/local-api/dashboard')->assertUnauthorized();
+        $this->actingAs($admin = $this->staff());
+        $paid = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+        $unpaid = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+        $cancelled = $this->postJson('/local-api/orders', $this->payload())->assertCreated()->json('order.id');
+        DB::table('orders')->where('id', $cancelled)->update(['status' => 'cancelled']);
+        // Yesterday in Lima, still awaiting service/payment: not a new order today.
+        DB::table('orders')->where('id', $unpaid)->update(['created_at' => '2026-11-07 04:59:59']);
+        $this->postJson('/local-api/cash/open', ['name' => 'Turno prueba', 'opening_cents' => 5000])->assertOk();
+        $this->postJson('/local-api/cash/orders/'.$paid.'/payment', ['method' => 'cash', 'expected_total_cents' => 4700])->assertOk();
+        $unit = DB::table('inventory_units')->first()->id;
+        DB::table('inventory_items')->insert(['name' => 'Arroz bajo', 'unit_id' => $unit, 'minimum_milli' => 5000, 'stock_milli' => 1000]);
+        $url = '/local-api/dashboard';
+        $this->getJson($url)->assertOk()->assertJsonPath('day', '2026-11-07')
+            ->assertJsonPath('money.collectedCents', 4700)->assertJsonPath('money.unpaidCents', 4700)->assertJsonPath('money.unpaidOrders', 1)
+            ->assertJsonPath('attention.todayOrders', 1)->assertJsonPath('attention.pending', 2)->assertJsonPath('attention.delayed', 1)
+            ->assertJsonPath('cash.openingCents', 5000)->assertJsonPath('cash.payments.0.amount_cents', 4700)
+            ->assertJsonPath('inventory.lowCount', 1)->assertJsonPath('topDishes.items.0.quantity', 2)
+            ->assertJsonCount(7, 'dailyCollections')->assertJsonPath('dailyCollections.6.day', '2026-11-07')
+            ->assertJsonPath('dailyCollections.6.amountCents', 4700)->assertJsonPath('dailyCollections.0.amountCents', 0);
+        DB::table('order_payments')->where('order_id', $paid)->update(['paid_at' => '2026-11-07 04:59:59']);
+        $this->getJson($url)->assertOk()->assertJsonPath('money.collectedCents', 0)->assertJsonCount(0, 'topDishes.items')
+            ->assertJsonPath('dailyCollections.5.amountCents', 4700)->assertJsonPath('dailyCollections.6.amountCents', 0);
+        $this->getJson($url.'?range=week')->assertOk()->assertJsonCount(1, 'topDishes.items');
+        foreach (['waiter', 'kitchen', 'cashier', 'stock'] as $role) {
+            $this->actingAs($this->staff($role));
+            $view = $this->getJson($url)->assertOk();
+            $view->assertJsonMissingPath('topDishes');
+            if ($role !== 'cashier') $view->assertJsonMissingPath('dailyCollections');
+            if (in_array($role, ['waiter', 'kitchen'])) $view->assertJsonMissingPath('money')->assertJsonMissingPath('cash')->assertJsonMissingPath('inventory')->assertJsonPath('attention.pending', 2);
+            if ($role === 'kitchen') $view->assertJsonMissingPath('tables');
+            if ($role === 'cashier') $view->assertJsonMissingPath('attention')->assertJsonMissingPath('inventory')->assertJsonPath('money.unpaidCents', 4700);
+            if ($role === 'stock') $view->assertJsonMissingPath('attention')->assertJsonMissingPath('money')->assertJsonPath('inventory.lowCount', 1);
+        }
+        $this->actingAs($admin)->getJson($url.'?range=invalid')->assertUnprocessable();
+    }
+
     public function test_purchase_detail_reads_only_its_lines_and_requires_inventory_access(): void
     {
         $this->actingAs($this->staff('stock'));
@@ -69,8 +215,32 @@ class RestaurantOperationsTest extends TestCase
     {
         $this->actingAs($this->staff('stock'));
         $id=$this->postJson('/local-api/inventory/master/items',['name'=>'Arroz incidencia','unit_id'=>DB::table('inventory_units')->first()->id,'minimum_milli'=>0])->assertOk()->json('id');
-        $this->postJson('/local-api/inventory/movements',['request_id'=>(string)Str::uuid(),'type'=>'entrada','item_id'=>$id,'quantity_milli'=>10000,'cost_cents'=>5000,'reason'=>'Existencias iniciales'])->assertOk();
+        $this->buyStock($id, 10000, 5000);
         return $id;
+    }
+
+    private function buyStock(int $item, int $quantity, int $cost, ?int $supplier = null): void
+    {
+        $supplier ??= $this->postJson('/local-api/inventory/master/suppliers', ['name' => 'Proveedor prueba '.Str::random(8)])->assertOk()->json('id');
+        $this->postJson('/local-api/inventory/purchases', ['request_id' => (string) Str::uuid(), 'supplier_id' => $supplier,
+            'lines' => [['item_id' => $item, 'quantity_milli' => $quantity, 'cost_cents' => $cost]]])->assertOk();
+    }
+
+    public function test_manual_inventory_entries_are_rejected_but_purchases_and_exits_still_work(): void
+    {
+        $item = $this->incidentItem();
+        $body = ['request_id' => (string) Str::uuid(), 'type' => 'entrada', 'item_id' => $item,
+            'quantity_milli' => 1000, 'cost_cents' => 500, 'reason' => 'Ingreso manual'];
+        $this->postJson('/local-api/inventory/movements', $body)->assertUnprocessable()->assertJsonValidationErrors('type');
+        $this->assertDatabaseHas('inventory_items', ['id' => $item, 'stock_milli' => 10000, 'stock_value_cents' => 5000]);
+        $this->assertDatabaseCount('inventory_movements', 1);
+        $this->assertDatabaseHas('inventory_movements', ['item_id' => $item, 'type' => 'compra', 'quantity_milli' => 10000]);
+        $body['type'] = 'salida';
+        unset($body['cost_cents']);
+        $id = $this->postJson('/local-api/inventory/movements', $body)->assertOk()->json('id');
+        $this->postJson('/local-api/inventory/movements', $body)->assertOk()->assertJsonPath('id', $id);
+        $this->assertDatabaseHas('inventory_items', ['id' => $item, 'stock_milli' => 9000, 'stock_value_cents' => 4500]);
+        $this->assertDatabaseHas('inventory_movements', ['id' => $id, 'type' => 'salida', 'quantity_milli' => -1000, 'cost_cents' => -500]);
     }
 
     public function test_incident_loss_is_pending_until_admin_applies_once_and_can_be_reversed_once(): void
@@ -100,7 +270,7 @@ class RestaurantOperationsTest extends TestCase
         $item=$this->incidentItem();
         $body=['request_id'=>(string)Str::uuid(),'kind'=>'desvio','item_id'=>$item,'counted_milli'=>12000,'expected_stock_milli'=>10000,'expected_stock_value_cents'=>5000,'reason'=>'Conteo físico'];
         $id=$this->postJson('/local-api/inventory/incidents',$body)->assertOk()->json('id');
-        $this->postJson('/local-api/inventory/movements',['request_id'=>(string)Str::uuid(),'type'=>'entrada','item_id'=>$item,'quantity_milli'=>1000,'cost_cents'=>500,'reason'=>'Compra posterior'])->assertOk();
+        $this->buyStock($item, 1000, 500);
         $this->actingAs($this->staff())->postJson('/local-api/inventory/incidents/'.$id.'/apply')->assertConflict();
         $this->postJson('/local-api/inventory/incidents/'.$id.'/cancel',['reason'=>'Rehacer conteo'])->assertOk();
         $body['request_id']=(string)Str::uuid();$body['expected_stock_milli']=11000;$body['expected_stock_value_cents']=5500;
@@ -163,8 +333,9 @@ class RestaurantOperationsTest extends TestCase
         $supplier = $this->postJson('/local-api/inventory/master/suppliers', ['name' => 'Proveedor protegido'])->json('id');
         $id = $this->postJson('/local-api/inventory/purchases', ['request_id' => (string) Str::uuid(), 'supplier_id' => $supplier,
             'lines' => array_map(fn ($item) => ['item_id' => $item, 'quantity_milli' => 10000, 'cost_cents' => 5000], $ids)])->assertOk()->json('id');
-        foreach (['salida', 'entrada'] as $type) $this->postJson('/local-api/inventory/movements', ['request_id' => (string) Str::uuid(),
-            'type' => $type, 'item_id' => $ids[1], 'quantity_milli' => 1000, 'cost_cents' => 500, 'reason' => 'Movimiento posterior'])->assertOk();
+        $this->postJson('/local-api/inventory/movements', ['request_id' => (string) Str::uuid(),
+            'type' => 'salida', 'item_id' => $ids[1], 'quantity_milli' => 1000, 'reason' => 'Movimiento posterior'])->assertOk();
+        $this->buyStock($ids[1], 1000, 500, $supplier);
         $this->postJson('/local-api/inventory/purchases/'.$id.'/cancel', ['reason' => 'Intento de anulación'])->assertUnprocessable();
         foreach ($ids as $item) $this->assertDatabaseHas('inventory_items', ['id' => $item, 'stock_milli' => 10000, 'stock_value_cents' => 5000]);
         $this->assertDatabaseHas('inventory_purchases', ['id' => $id, 'cancelled_at' => null]);
@@ -286,8 +457,7 @@ class RestaurantOperationsTest extends TestCase
         $this->actingAs($this->staff());
         $item = $this->postJson('/local-api/inventory/master/items', ['name' => 'Arroz diario',
             'unit_id' => DB::table('inventory_units')->where('symbol', 'kg')->value('id'), 'minimum_milli' => 0])->assertOk()->json('id');
-        $this->postJson('/local-api/inventory/movements', ['request_id' => (string) Str::uuid(), 'type' => 'entrada',
-            'item_id' => $item, 'quantity_milli' => 10000, 'cost_cents' => 10000, 'reason' => 'Prueba de producción'])->assertOk();
+        $this->buyStock($item, 10000, 10000);
         $this->postJson('/local-api/inventory/recipes', ['product_key' => 'carta:arroz', 'mode' => 'direct', 'batch_yield' => 10,
             'components' => [['item_id' => $item, 'quantity_milli' => 250]]])->assertOk();
         $recipe = DB::table('inventory_recipes')->where('product_key', 'carta:arroz')->value('id');
@@ -394,6 +564,47 @@ class RestaurantOperationsTest extends TestCase
         $this->patchJson('/local-api/orders/'.$id, ['status' => 'cancelled', 'expectedStatus' => 'ready', 'reason' => 'No retirar'])->assertOk();
         $this->getJson('/local-api/inventory?day=2026-11-07')->assertOk()->assertJsonPath('dailyPlans.0.available', 20)
             ->assertJsonPath('dailyPlans.0.wasted', 2)->assertJsonPath('dailyPlans.0.reserved', 0);
+    }
+
+    public function test_waiter_availability_reflects_registered_batches_and_pending_orders(): void
+    {
+        config(['restaurant.daily_availability' => true]);
+        $this->actingAs($admin = $this->staff());
+        $item = $this->postJson('/local-api/inventory/master/items', [
+            'name' => 'Insumo de producción', 'unit_id' => DB::table('inventory_units')->first()->id, 'minimum_milli' => 0,
+        ])->assertOk()->json('id');
+        $this->buyStock($item, 10000, 10000);
+        $this->postJson('/local-api/inventory/recipes', ['product_key' => 'carta:arroz', 'mode' => 'direct', 'batch_yield' => 5,
+            'components' => [['item_id' => $item, 'quantity_milli' => 250]]])->assertOk();
+        $recipe = DB::table('inventory_recipes')->where('product_key', 'carta:arroz')->value('id');
+        $batch = ['request_id' => (string) Str::uuid(), 'recipe_id' => $recipe, 'batch_count' => 2, 'portions' => 10];
+        $this->postJson('/local-api/inventory/batches', $batch)->assertOk();
+        $this->postJson('/local-api/inventory/batches', $batch)->assertOk();
+        $this->getJson('/local-api/inventory')->assertOk()->assertJsonPath('dailyPlans.0.produced_batches', 2)
+            ->assertJsonPath('dailyPlans.0.produced_portions', 10);
+
+        $availability = '/local-api/staff-orders/availability';
+        $this->actingAs($this->staff('waiter'));
+        $this->getJson($availability)->assertOk()->assertJsonPath('available.carta:arroz', 10)
+            ->assertJsonMissingPath('available.carta:chicha');
+        $order = $this->postJson('/local-api/staff-orders', $this->payload())->assertCreated()->json('order.id');
+        $this->getJson($availability)->assertOk()->assertJsonPath('available.carta:arroz', 8);
+        $tooMany = $this->payload();
+        $tooMany['items'] = [['productId' => 'arroz', 'quantity' => 9]];
+        $tooMany['expectedTotalCents'] = 18900;
+        $this->postJson('/local-api/staff-orders', $tooMany)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 1);
+        $this->patchJson('/local-api/orders/'.$order, ['status' => 'cancelled', 'expectedStatus' => 'pending', 'reason' => 'Cliente cancela'])->assertOk();
+        $this->getJson($availability)->assertOk()->assertJsonPath('available.carta:arroz', 10);
+
+        $this->actingAs($admin);
+        $newOrder = $this->postJson('/local-api/staff-orders', $this->payload())->assertCreated()->json('order.id');
+        $this->advanceTicket($newOrder, 'kitchen', 'pending')->assertOk();
+        $this->getJson($availability)->assertOk()->assertJsonPath('available.carta:arroz', 8);
+        $this->assertDatabaseHas('inventory_items', ['id' => $item, 'stock_milli' => 7500]);
+        Carbon::setTestNow('2026-11-08 05:00:00 UTC');
+        CarbonImmutable::setTestNow('2026-11-08 05:00:00 UTC');
+        $this->getJson($availability)->assertOk()->assertJsonPath('available.carta:arroz', 0);
     }
 
     public function test_daily_direct_recipe_uses_confirmation_snapshot_and_cannot_reduce_committed_capacity(): void
@@ -532,8 +743,10 @@ class RestaurantOperationsTest extends TestCase
     public function test_server_accepts_orders_around_the_clock_and_validates_phone_numbers(): void
     {
         $payload = $this->payload();
-        $payload['customer']['phone'] = '123';
-        $this->postJson('/local-api/orders', $payload)->assertUnprocessable();
+        foreach (['123', '98765432', '9876543210', '98765432x', '987 654321', 987654321] as $invalid) {
+            $payload['customer']['phone'] = $invalid;
+            $this->postJson('/local-api/orders', $payload)->assertUnprocessable()->assertJsonValidationErrors('customer.phone');
+        }
         Carbon::setTestNow('2026-11-07 13:59:00 UTC');
         $this->postJson('/local-api/orders', $this->payload())->assertCreated();
         Carbon::setTestNow('2026-11-08 04:30:00 UTC');

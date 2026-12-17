@@ -1,0 +1,255 @@
+<dialog #orderDialog class="order-editor" [class.table-menu-editor]="tableMenu()" aria-labelledby="order-editor-title" (cancel)="cancelDialog($event)">
+  <header [inert]="confirmingClose()">
+    <h2 #orderHeading id="order-editor-title" tabindex="-1">{{ tableMenu() ? (reviewing() ? 'Revisar pedido · Mesa ' : 'Carta digital · Mesa ') + initialTable() : order() ? 'Editar pedido #' + order()?.number : 'Nuevo pedido' }}</h2>
+    <button #closeButton type="button" [disabled]="saving()" (click)="requestClose()">Cerrar</button>
+  </header>
+  <div class="editor-content" [inert]="confirmingClose()">
+    @if (modifierError()) {
+      <p class="form-error" role="alert">{{ modifierError() }} <button type="button" [disabled]="loadingModifiers()" (click)="loadModifiers()">Reintentar</button></p>
+    }
+    <form #form="ngForm" id="staff-order-form" (ngSubmit)="form.valid && submit()">
+      @if (!tableMenu() || reviewing()) {
+      <fieldset class="editor-section" [disabled]="saving()">
+        <legend>{{ tableMenu() ? 'Datos opcionales' : 'Datos de atención' }}</legend>
+        <div class="fields attention-fields" [class.table-attention]="tableMenu()">
+          @if (!tableMenu()) {
+          <label [class.wide]="customer.method !== 'table'">Modalidad
+            <select name="method" [(ngModel)]="customer.method" [disabled]="tableMenu()">
+              <option value="table">Salón</option>
+              <option value="pickup">Para recoger</option>
+              <option value="delivery">Delivery</option>
+            </select>
+          </label>
+          @if (customer.method === 'table') {
+            <label>Mesa
+              <input name="table" [(ngModel)]="customer.tableLabel" [readOnly]="tableMenu()" required maxlength="40" placeholder="Ej. 4" />
+            </label>
+          }
+          <label class="mobile-wide">Medio de pago previsto
+            <select name="payment" [(ngModel)]="customer.payment">
+              <option [ngValue]="null">Por definir</option>
+              <option value="cash">Efectivo</option>
+              <option value="yape">Yape</option>
+            </select>
+          </label>
+          }
+          <label [class.wide]="!tableMenu()">
+            <span>Cliente @if (customer.method === 'table') { <small>Opcional</small> }</span>
+            <input name="customer" autocomplete="off" [(ngModel)]="customer.name"
+              [required]="customer.method !== 'table'" minlength="2" maxlength="120" />
+          </label>
+          @if (!tableMenu()) {
+          <label class="mobile-wide">
+            <span>Teléfono @if (customer.method !== 'delivery') { <small>Opcional</small> }</span>
+            <input #phoneInput #phoneField="ngModel" name="phone" [ngModel]="customer.phone" (ngModelChange)="setPhone($event, phoneInput)" type="tel" inputmode="numeric" autocomplete="tel-national"
+              pattern="[0-9]{9}" placeholder="Ej. 987654321" [required]="customer.method === 'delivery'" [attr.aria-invalid]="phoneField.invalid && (phoneField.dirty || phoneField.touched)" [attr.aria-describedby]="phoneField.invalid && (phoneField.dirty || phoneField.touched) ? 'staff-phone-error' : null" />
+            @if (phoneField.invalid && (phoneField.dirty || phoneField.touched)) { <span id="staff-phone-error" class="form-error" role="alert">Ingresa exactamente 9 dígitos.</span> }
+          </label>
+          @if (customer.method === 'delivery') {
+            <label class="wide">Dirección
+              <input name="address" [(ngModel)]="customer.address" required minlength="6" maxlength="240" />
+            </label>
+            <label class="mobile-wide">
+              <span>Referencia <small>Opcional</small></span>
+              <input name="reference" [(ngModel)]="customer.reference" maxlength="160" />
+            </label>
+          }
+          }
+        </div>
+      </fieldset>
+      }
+      @if (tableMenu() && !reviewing()) {
+        <section class="table-menu" aria-label="Carta digital para la mesa">
+          <div class="menu-intro"><h3>Seleccionar platos</h3></div>
+          <div class="menu-sections" role="group" aria-label="Tipo de carta">
+            <button type="button" [class.selected]="menuSection() === 'daily'" [attr.aria-pressed]="menuSection() === 'daily'" (click)="selectMenuSection('daily')">{{ categoryLabels.name('menu-dia', 'Menú del día') }}</button>
+            <button type="button" [class.selected]="menuSection() === 'carta'" [attr.aria-pressed]="menuSection() === 'carta'" (click)="selectMenuSection('carta')">Platos a la carta</button>
+          </div>
+          <label class="menu-search">Buscar en la carta
+            <input type="search" name="menuSearch" placeholder="¿Qué se te antoja?" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+          </label>
+          @if (menuSection() === 'carta') {
+            <nav class="menu-categories" aria-label="Categorías de la carta">
+              <button type="button" [class.selected]="!category()" [attr.aria-pressed]="!category()" (click)="changeCategory('')">Toda la carta</button>
+              @for (group of categories; track group.id) {
+                <button type="button" [class.selected]="category() === group.id" [attr.aria-pressed]="category() === group.id" (click)="changeCategory(group.id)">{{ categoryLabels.name(group.id, group.name) }}</button>
+              }
+            </nav>
+          }
+          @if (loading()) { <p role="status">Cargando la carta…</p> }
+          @else if (!loaded()) { <button type="button" (click)="loadCatalog()">Reintentar carga</button> }
+          @else {
+            <div class="menu-product-grid">
+              @for (product of menuProducts(); track product.id) {
+                <div class="menu-product-option">
+                  <app-product-card [product]="product" [quantity]="productQuantity(product)"
+                    [priceLabel]="menuSection() === 'daily' ? amount(prices().economico * 100) + ' o ' + amount(prices().ejecutivo * 100) : null"
+                    [availablePortions]="stock(product.id)"
+                    [addDisabled]="saving() || lines.length >= 100 || !canAddMenuProduct(product)"
+                    (added)="addMenuProduct($event)" (decreased)="decreaseMenuProduct($event)" />
+                  @for (menu of menusFor(product); track menu.key; let i = $index) {
+                    <section class="daily-choices" [attr.aria-label]="'Configurar menú ' + (i + 1) + ' de ' + product.name">
+                      <h3>Menú {{ i + 1 }} · {{ product.name }}</h3>
+                      <div class="menu-sections" role="group" [attr.aria-label]="'Tipo de menú ' + (i + 1) + ' de ' + product.name">
+                        @for (type of menuTypes; track type.id) {
+                          <button type="button" [class.selected]="menu.draftMenuType === type.id" [attr.aria-pressed]="menu.draftMenuType === type.id"
+                            (click)="menu.draftMenuType = type.id; updateMenuLine(menu)">{{ type.label }} · {{ amount(prices()[type.id] * 100) }}</button>
+                        }
+                      </div>
+                      <details #starterPicker class="starter-picker" [open]="!menu.menuStarterKey">
+                        <summary [attr.aria-label]="'Elegir entrada para menú ' + (i + 1) + ' de ' + product.name">
+                          @let chosen = starterFor(menu);
+                          @if (chosen?.image_url) { <img [src]="chosen!.image_url" alt="" class="chosen-starter-image" /> }
+                          <span><small>Entrada para este plato</small><strong>{{ chosen?.name ?? 'Elige una entrada' }}</strong></span>
+                          <span class="starter-chevron" aria-hidden="true">⌄</span>
+                        </summary>
+                        <div class="starter-options" role="group" [attr.aria-label]="'Entradas del menú ' + (i + 1) + ' de ' + product.name">
+                          @for (starter of starters(); track starter.item_key) {
+                            <button type="button" [class.selected]="menu.menuStarterKey === starter.item_key" [attr.aria-pressed]="menu.menuStarterKey === starter.item_key" [disabled]="!canChooseStarter(starter, menu)"
+                              (click)="menu.menuStarterKey = starter.item_key; updateMenuLine(menu); starterPicker.open = false">
+                              @if (starter.image_url) { <img [src]="starter.image_url" alt="" loading="lazy" /> }
+                              @else { <span class="starter-no-photo" aria-hidden="true">Sin foto</span> }
+                              <span class="starter-name">{{ starter.name }}
+                                @let available = stock(starter.item_key);
+                                @if (available !== null) { <small class="starter-stock">{{ available === 0 ? 'Agotada hoy' : available + ' disponibles' }}</small> }
+                              </span>
+                              <span class="starter-selected-mark" aria-hidden="true">{{ menu.menuStarterKey === starter.item_key ? '✓' : '+' }}</span>
+                            </button>
+                          } @empty { <p>No hay entradas disponibles.</p> }
+                        </div>
+                      </details>
+                      <button type="button" class="remove" (click)="removeLine(menu.key)" [attr.aria-label]="'Quitar menú ' + (i + 1) + ' de ' + product.name">Quitar menú</button>
+                    </section>
+                  }
+                </div>
+              } @empty { <p class="menu-empty">No encontramos platos disponibles con esa búsqueda.</p> }
+            </div>
+          }
+        </section>
+      } @else if (!tableMenu()) {
+      <fieldset class="editor-section" [disabled]="saving()">
+        <legend>Agregar productos</legend>
+        @if (loading()) {
+          <p role="status">Cargando productos…</p>
+        } @else if (!loaded()) {
+          <button type="button" (click)="loadCatalog()">Reintentar carga</button>
+        } @else {
+          <div class="fields picker-filters">
+            <label>Categoría
+              <select name="category" [ngModel]="category()" (ngModelChange)="changeCategory($event)">
+                <option value="">Todos los productos</option>
+                <option value="menu-dia">{{ categoryLabels.name('menu-dia', 'Menú del día') }}</option>
+                @for (group of categories; track group.id) { <option [value]="group.id">{{ categoryLabels.name(group.id, group.name) }}</option> }
+              </select>
+            </label>
+            <label>Buscar producto
+              <input name="query" type="search" placeholder="Nombre del plato" [ngModel]="query()" (ngModelChange)="query.set($event); productKey = ''" />
+            </label>
+          </div>
+          <div class="fields picker-selection" [class.daily-picker]="category() === 'menu-dia'">
+            <label>{{ category() === 'menu-dia' ? 'Fondo' : 'Producto' }}
+              <select name="product" [(ngModel)]="productKey">
+                <option value="">{{ matches().length ? 'Selecciona una opción' : 'Sin resultados' }}</option>
+                @for (item of matches(); track item.item_key) {
+                  <option [value]="item.item_key">{{ item.name }}{{ item.price === null ? '' : ' · ' + amount(item.price * 100) }}</option>
+                }
+              </select>
+            </label>
+            @if (category() === 'menu-dia') {
+              <label>Entrada
+                <select name="starter" [(ngModel)]="starterKey">
+                  <option value="">Selecciona una entrada</option>
+                  @for (item of starters(); track item.item_key) { <option [value]="item.item_key">{{ item.name }}</option> }
+                </select>
+              </label>
+              <label>Tipo de menú
+                <select name="menuType" [(ngModel)]="menuType">
+                  @for (type of menuTypes; track type.id) {
+                    <option [value]="type.id">{{ type.label }} · {{ amount(prices()[type.id] * 100) }}</option>
+                  }
+                </select>
+              </label>
+            }
+            <button class="primary add-product" type="button" [disabled]="!productKey || lines.length >= 100 || (category() === 'menu-dia' && !starterKey)" (click)="addLine()">
+              Agregar producto
+            </button>
+          </div>
+        }
+      </fieldset>
+      }
+      @if (!tableMenu() || reviewing()) {
+      <fieldset class="added-products" [disabled]="saving()">
+        <legend>Productos del pedido</legend>
+        @for (line of lines; track line.key) {
+          <article class="draft-line">
+            <div class="line-title">
+              <div>
+                <h3>{{ line.name }}</h3>
+                <strong class="line-price">{{ amount(line.unitPriceCents * (line.quantity || 0)) }}</strong>
+              </div>
+              <button type="button" class="remove line-remove" [attr.aria-label]="'Quitar ' + line.name" (click)="removeLine(line.key)">Quitar</button>
+            </div>
+            <div class="fields line-fields">
+              <label>Cantidad
+                <input [name]="'quantity' + line.key" type="number" inputmode="numeric" min="1" max="99" step="1" required [(ngModel)]="line.quantity" />
+              </label>
+              <div class="preparation-fields">
+                <label>Opciones de preparación
+                  <input [name]="'modifiers' + line.key" [(ngModel)]="line.modifiers"
+                    maxlength="335" placeholder="Ej. sin cebolla" />
+                </label>
+                @if (modifiers().length) {
+                  <label>Aplicar opción guardada
+                    <select #preset (change)="applyModifier(line, preset.value); preset.value = ''">
+                      <option value="">Selecciona una opción</option>
+                      @for (modifier of modifiers(); track modifier.id) {
+                        <option [value]="modifier.name">{{ modifier.name }}</option>
+                      }
+                    </select>
+                  </label>
+                }
+              </div>
+              <label>Observaciones
+                <input [name]="'notes' + line.key" [(ngModel)]="line.notes" maxlength="100" />
+              </label>
+            </div>
+          </article>
+        } @empty {
+          <p class="empty-products">Agrega al menos un producto para guardar el pedido.</p>
+        }
+      </fieldset>
+      }
+    </form>
+  </div>
+  @if (confirmingClose()) {
+    <footer class="discard-prompt" aria-labelledby="discard-question">
+      <div>
+        <strong id="discard-question">¿Descartar los cambios?</strong>
+        <p>Los cambios de este pedido se perderán.</p>
+      </div>
+      <div class="discard-actions">
+        <button #keepEditing type="button" (click)="continueEditing()">Seguir editando</button>
+        <button class="discard" type="button" (click)="discardOrder()">Descartar</button>
+      </div>
+    </footer>
+  } @else {
+    <footer>
+      @if (error()) { <p class="form-error" role="alert">{{ error() }}</p> }
+      <div class="totals" aria-live="polite">
+        @if (packaging) {
+          <div class="total-breakdown"><span>Productos {{ amount(subtotal) }}</span><span>Tápers {{ amount(packaging) }}</span></div>
+        }
+        <div class="total-amount"><span>Total</span><strong>{{ amount(subtotal + packaging) }}</strong></div>
+      </div>
+      @if (tableMenu() && !reviewing()) {
+        @if (incompleteMenus) { <p class="form-error" role="status">Elige la entrada de cada menú para continuar.</p> }
+        <button class="primary" type="button" [disabled]="!lines.length || saving() || incompleteMenus" (click)="reviewMenu()">Revisar pedido · {{ itemCount }} {{ itemCount === 1 ? 'producto' : 'productos' }}</button>
+      } @else {
+      @if (tableMenu()) { <button type="button" [disabled]="saving()" (click)="reviewing.set(false)">Seguir agregando</button> }
+      <button class="primary" type="submit" form="staff-order-form" [disabled]="form.invalid || !lines.length || saving()">
+        {{ saving() ? 'Guardando…' : order() ? 'Guardar cambios' : tableMenu() ? 'Enviar a Cocina' : 'Registrar pedido' }}
+      </button>
+      }
+    </footer>
+  }
+</dialog>

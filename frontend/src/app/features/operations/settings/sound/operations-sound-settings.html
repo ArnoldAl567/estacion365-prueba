@@ -1,0 +1,16 @@
+<section class="workflow-card">
+  <h2>Sonido y avisos</h2>
+  <p role="status">
+    @if (!audio.sound()) { El sonido está desactivado. }
+    @else if (audio.soundReady()) { El sonido está activado. }
+    @else { El sonido está activado. Haz clic en el panel para reanudarlo. }
+  </p>
+  <button class="ops-secondary sound-button"
+    [attr.aria-pressed]="audio.sound()" type="button" (click)="audio.toggleSound()">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+      @if (!audio.sound()) { <path d="m3 3 18 18" /> }
+    </svg>
+    <span>{{ audio.sound() ? 'Desactivar sonido' : 'Activar sonido' }}</span>
+  </button>
+</section>

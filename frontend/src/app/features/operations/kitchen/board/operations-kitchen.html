@@ -1,0 +1,126 @@
+<section class="kitchen-board" aria-label="Comandas de cocina">
+  @for (lane of lanes; track lane.id) {
+    <section [class]="'kitchen-lane ' + lane.id" [attr.aria-label]="lane.label">
+      <div class="lane-heading">
+        <h2>
+          <i></i
+          >{{
+            lane.label === 'Listo'
+              ? 'Listos'
+              : lane.label === 'Pendiente'
+                ? 'Pendientes'
+                : lane.label
+          }}
+        </h2>
+        <span>{{ ticketsByLane().get(lane.id)?.length ?? 0 }}</span>
+      </div>
+      @for (entry of ticketsByLane().get(lane.id); track entry.order.id) {
+        @let order = entry.order;
+        @let ticket = entry.ticket;
+        @let state = stateTime(order, ticket);
+        <article class="kitchen-ticket" [class.overdue]="state.overdue" [class.overdue-pending]="state.overdue && lane.id === 'pending'" [class.overdue-preparing]="state.overdue && lane.id === 'preparing'" [class.overdue-ready]="state.overdue && lane.id === 'ready'">
+          <header>
+            <button class="order-number" (click)="detailsRequested.emit(order)">
+              #{{ order.number }}</button
+            ><span class="ticket-timer" title="Tiempo en el estado actual"
+              >{{ stateElapsed(order, ticket) }}</span>
+          </header>
+          @if (state.overdue) {
+            <p class="overdue-message"><strong>Tiempo excedido · {{ state.limit!.minutes }} min de límite</strong><span>{{ lane.id === 'pending' ? 'Aún no se inició la preparación.' : lane.id === 'preparing' ? 'Revisa el avance de la preparación.' : 'El pedido sigue esperando su entrega.' }}</span></p>
+          } @else if (lane.id === 'preparing') {
+            <p class="ticket-state-caption">Estimado · {{ state.limit!.minutes }} min</p>
+          } @else if (state.limit?.enabled) {
+            <p class="ticket-state-caption">Máximo {{ state.limit!.minutes }} min</p>
+          }
+          <div class="ticket-meta">
+            <span class="method-tag" [class.delivery]="order.method === 'delivery'" [class.table]="order.method === 'table'" [class.pickup]="order.method === 'pickup'">{{
+              order.method === 'pickup' ? 'Para recoger' : order.method === 'delivery' ? 'Delivery' : 'Mesa · ' + (order.tableLabel || 'Sin asignar')
+            }}</span
+            ><time>{{ order.createdAt | date: 'HH:mm' : '-0500' }}</time>
+          </div>
+          <p class="ticket-total-time">Tiempo total · {{ elapsedTime(order) }}</p>
+          @if (order.customerName) { <div class="ticket-customer">{{ order.customerName }}</div> }
+          <div class="ticket-items">
+            @for (item of ticket.items; track $index) {
+              <div class="ticket-item">
+                <strong class="ticket-quantity">{{ item.quantity }}×</strong>
+                <div>
+                  <strong>{{ item.main ?? item.name }}</strong>
+                  @if (item.menuType) {
+                    <small class="menu-type">Menú {{ item.menuType }}</small>
+                  }
+                  @if (item.starter) {
+                    <p class="ticket-starter">Entrada · {{ item.starter }}</p>
+                  }
+                  @if (item.notes) {
+                    <p class="ticket-note"><span>!</span> {{ item.notes }}</p>
+                  }
+                  @if (item.modifiers?.length) {
+                    <p class="ticket-note">{{ item.modifiers?.join(' · ') }}</p>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+          <div class="ticket-actions">
+            @if (canPrepare() || lane.id === 'ready') {
+              <button
+              [class]="'ticket-action ' + lane.id"
+              type="button"
+              [disabled]="changing().has(order.id)"
+              (click)="lane.id === 'ready' ? advanced.emit(order) : ticketAdvanced.emit(entry)"
+            >
+              {{ changing().has(order.id) ? 'Actualizando…' : lane.action }}
+              <span>→</span>
+              </button>
+            } @else { <span class="preparation-status">{{ lane.id === 'pending' ? 'Esperando a Cocina' : 'Cocina está preparando el pedido' }}</span> }
+            @if (canEdit() && order.status === 'pending' && !order.paidAt) {
+              <button class="ticket-cancel" type="button" [disabled]="changing().has(order.id)" (click)="editRequested.emit(order)">Editar pedido</button>
+            }
+            @if (!order.paidAt) {
+              <button
+              class="ticket-cancel"
+              type="button"
+              [attr.aria-label]="'Cancelar pedido #' + order.number"
+              [disabled]="changing().has(order.id)"
+              (click)="cancellationRequested.emit(order)"
+              >Cancelar</button>
+            }
+          </div>
+          @if (lane.id !== 'pending' || ticket.printer?.trim()) {
+            <button type="button" class="ops-secondary ticket-print" [disabled]="printingOrderId() !== null"
+              (click)="print(order, ticket)">
+              {{ printingOrderId() === order.id ? 'Abriendo impresión…' : 'Imprimir comanda' }}
+            </button>
+            @if (printError(); as error) {
+              @if (error.orderId === order.id) {
+                <p class="workflow-error" role="alert">{{ error.message }}</p>
+                @if (error.offerBrowserPrint) {
+                  <button type="button" class="ops-secondary ticket-print" [disabled]="printingOrderId() !== null"
+                    (click)="print(order, ticket, true)">Imprimir desde el navegador</button>
+                }
+              }
+            }
+          }
+        </article>
+      } @empty {
+        <div class="lane-empty">
+          <span aria-hidden="true">✓</span>
+          <p>Sin pedidos</p>
+        </div>
+      }
+    </section>
+  }
+</section>
+
+@if (printPreview(); as preview) {
+  <app-record-dialog [title]="preview.title" (closed)="printPreview.set(null)">
+    <div class="ticket-print-preview">
+      <iframe #previewFrame title="Vista previa de la comanda" class="ticket-print-frame"
+        sandbox="allow-same-origin allow-modals" srcdoc="<!doctype html><title>Comanda</title>"
+        (load)="onPrintPreviewLoad(previewFrame)"></iframe>
+      @if (previewError()) { <p class="workflow-error" role="alert">{{ previewError() }}</p> }
+      <button class="ops-primary" type="button" [disabled]="!previewReady()" (click)="printFromPreview(previewFrame)">Imprimir</button>
+    </div>
+  </app-record-dialog>
+}

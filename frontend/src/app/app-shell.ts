@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { App } from './app';
 import { AdminPanel } from './components/admin-panel/admin-panel';
-import { OperationsPanel } from './components/operations-panel/operations-panel';
+import { OperationsPanel } from './features/operations/shell/operations-panel';
 import { LOCAL_OPERATIONS_ENABLED } from './config/local-operations.config';
 
 @Component({

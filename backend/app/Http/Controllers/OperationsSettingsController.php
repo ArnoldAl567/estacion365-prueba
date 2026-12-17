@@ -18,6 +18,7 @@ class OperationsSettingsController extends Controller
             'categories' => $this->categories(),
             'categoryLabels' => MenuCategoryLabels::names(),
             'methods' => DB::table('payment_methods')->orderBy('name')->get(),
+            'kitchenTiming' => app(\App\Services\KitchenTimings::class)->read(),
         ];
     }
 
@@ -29,6 +30,26 @@ class OperationsSettingsController extends Controller
         ]);
         abort_if($data['code'] === 'kitchen' && ! $data['active'], 422, 'Cocina debe seguir disponible para las categorías sin asignación.');
         $this->save('production_centers', $data, array_keys(collect($data)->except('code')->all()), $request, 'config.centro');
+        return $this->show();
+    }
+
+    public function kitchenTiming(Request $request): array
+    {
+        $rules = ['revision' => 'required|integer|min:0', 'limits' => 'required|array:pending,preparing,ready'];
+        foreach (['pending', 'preparing', 'ready'] as $state) {
+            $rules['limits.'.$state] = 'required|array:minutes,enabled,sound';
+            $rules['limits.'.$state.'.minutes'] = 'required|integer|between:1,240';
+            $rules['limits.'.$state.'.enabled'] = 'required|boolean';
+            $rules['limits.'.$state.'.sound'] = 'required|boolean';
+        }
+        $data = $request->validate($rules);
+        abort_unless(\Illuminate\Support\Facades\Schema::hasTable('kitchen_time_settings'), 409, 'La configuración aún no está disponible. Contacta al administrador del sistema.');
+        DB::transaction(function () use ($data, $request) {
+            $row = DB::table('kitchen_time_settings')->where('id', 1)->lockForUpdate()->first();
+            abort_unless((int) $row->revision === $data['revision'], 409, 'Otra persona cambió los tiempos. Cierra el formulario y vuelve a cargar la configuración.');
+            DB::table('kitchen_time_settings')->where('id', 1)->update(['revision' => $row->revision + 1, 'limits' => json_encode($data['limits'], JSON_THROW_ON_ERROR)]);
+            OperationsAudit::record($request->user()->id, 'config.tiempos_cocina', 'configuracion', 'cocina', $data['limits']);
+        });
         return $this->show();
     }
 

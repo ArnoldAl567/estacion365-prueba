@@ -1,3 +1,5 @@
+import { ListPagination } from '../list-pagination/list-pagination';
+import { createListPagination } from '../../services/list-pagination';
 import { createTransientNotice } from '../../services/transient-notice';
 import { Component, computed, inject, input, OnDestroy, OnInit, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
@@ -14,9 +16,9 @@ type CatalogFilter = 'todos' | CatalogKind | 'entrada-adicional' | 'guarnicion';
 
 @Component({
   selector: 'app-admin-panel',
-  imports: [FormsModule, NgTemplateOutlet, RecordDialog],
+  imports: [ListPagination, FormsModule, NgTemplateOutlet, RecordDialog],
   templateUrl: './admin-panel.html',
-  styleUrls: ['./admin-panel.scss', './admin-panel-accessible.scss'],
+  styleUrls: ['./admin-panel.scss', './admin-panel-accessible.scss', './admin-panel-preparation.scss'],
 })
 export class AdminPanel implements OnInit, OnDestroy {
   readonly embedded = input(false);
@@ -26,6 +28,7 @@ export class AdminPanel implements OnInit, OnDestroy {
   readonly loading = signal(this.configured);
   readonly authenticated = signal(false);
   readonly busy = signal(false);
+  readonly availabilitySaving = signal<string | null>(null);
   readonly rows = signal<CatalogItem[]>(INITIAL_CATALOG);
   readonly catalogLimit = MAX_CATALOG_ITEMS;
   readonly catalogLimitReached = computed(() => this.rows().length >= this.catalogLimit);
@@ -46,6 +49,7 @@ export class AdminPanel implements OnInit, OnDestroy {
       return matchesKind && (!term || name.includes(term));
     });
   });
+  readonly listPager = createListPagination(() => this.filteredRows(), () => this.filter() + ':' + this.search());
   readonly activeCount = computed(() => this.rows().filter(row => row.active).length);
   readonly inactiveCount = computed(() => this.rows().length - this.activeCount());
   readonly embeddedImageCount = computed(() => this.rows().filter(row => row.image_url?.startsWith('data:image/webp;base64,')).length);
@@ -165,16 +169,27 @@ export class AdminPanel implements OnInit, OnDestroy {
     this.closeEditor();
   }
 
+  preparationEnabled = false;
+
   edit(row: CatalogItem): void {
     if (!this.authenticated() && this.configured) return;
     this.releasePreview();
     this.editForm = { ...row };
+    this.preparationEnabled = row.preparation_minutes != null;
     this.editorMode = 'edit';
     this.editImagePreview = row.image_url ?? '';
     this.selectedFile = null;
     this.error.set('');
     this.successNotice.show('');
     this.revealEditor();
+  }
+
+  setPreparation(enabled: boolean): void {
+    if (!this.editForm) return;
+    this.preparationEnabled = enabled;
+    this.editForm.preparation_minutes = enabled ? 12 : null;
+    this.editForm.preparation_capacity = this.editForm.preparation_capacity ?? 1;
+    this.editForm.preparation_extra_minutes = this.editForm.preparation_extra_minutes ?? 0;
   }
 
   create(): void {
@@ -200,6 +215,7 @@ export class AdminPanel implements OnInit, OnDestroy {
       sort_order: lastOrder + 1,
     };
     this.editorMode = 'create';
+    this.preparationEnabled = false;
     this.search.set('');
     this.selectedFile = null;
     this.editImagePreview = '';
@@ -251,6 +267,14 @@ export class AdminPanel implements OnInit, OnDestroy {
       return;
     }
     const item = { ...this.editForm, name: this.editForm.name.trim() };
+    if (this.embedded() && this.preparationEnabled) {
+      const values = [item.preparation_minutes, item.preparation_capacity, item.preparation_extra_minutes];
+      if (values.some(value => !Number.isInteger(value)) || item.preparation_minutes! < 1 || item.preparation_minutes! > 240
+        || item.preparation_capacity! < 1 || item.preparation_capacity! > 200
+        || item.preparation_extra_minutes! < 0 || item.preparation_extra_minutes! > 240) {
+        this.error.set('Revisa la preparación: tiempo base de 1 a 240 minutos, capacidad de 1 a 200 y tiempo adicional de 0 a 240 minutos.'); return;
+      }
+    }
     if (!item.name) { this.error.set('Escribe el nombre del plato.'); return; }
     if (this.editorMode === 'create' && !this.selectedFile) {
       this.error.set('Sube una fotografía para el nuevo plato.'); return;
@@ -316,6 +340,7 @@ export class AdminPanel implements OnInit, OnDestroy {
   async toggleAvailability(row: CatalogItem): Promise<void> {
     if (!this.authenticated() || this.busy()) return;
     this.busy.set(true);
+    this.availabilitySaving.set(row.item_key);
     this.error.set('');
     try {
       const saved = await this.api.updateItem({ ...row, active: !row.active });
@@ -323,7 +348,7 @@ export class AdminPanel implements OnInit, OnDestroy {
       if (this.editForm?.item_key === saved.item_key) this.editForm = { ...saved };
       this.successNotice.show(`${saved.name}: ${saved.active ? 'disponible' : 'agotado'}.`);
     } catch (error) { this.error.set(this.message(error)); }
-    finally { this.busy.set(false); }
+    finally { this.availabilitySaving.set(null); this.busy.set(false); }
   }
 
   async savePrices(): Promise<void> {
